@@ -1,5 +1,34 @@
 """Prompts of the breakdown (analysis, deep breakdown, report, series)."""
 
+DIALOGUE_CAST_PROMPT = """根据原片抽帧和对应字幕建立说话角色表。每格的编号对应一条字幕，画面里的人可能只是听者。
+只列可能有台词的角色。姓名须有字幕或剧情依据，否则用简短、能区分人的身份。换装的同一人沿用同一个 id。
+此前确定的角色（编号对应最后一张参考图，图中可能有多个人）：
+{known}
+本集抽样字幕：
+{samples}
+确认是此前的角色就返回给出的 id，新角色用不重复的短英文 id。appearance 写一句可辨认的外貌特征。
+frame 填能认出该角色的本集字幕编号，看不清就填 null。
+只返回 JSON：{{"characters": [{{"id": "lead", "name": "", "role": "", "appearance": "", "frame": 1}}]}}"""
+
+
+DIALOGUE_LINES_PROMPT = """结合角色表、抽样画面提供的角色线索和台词上下文，为每条 OCR 字幕判断说话人。
+角色（最后一列是能辨认该角色的抽样帧编号，仅作线索）：{cast}
+字幕（编号|时间|原文）：
+{rows}
+每句返回编号、speaker 和 sure。说话人用角色 id，独立旁白用 narrator，人名卡或标题用 title，无法判断用 null。
+有相邻角色可能说这句、多人同场或缺少依据时，sure 写 false。只修明显 OCR 错字、补标点，保留原语言和原意。
+文字有改动才填 text。只返回 JSON：{{"lines": [{{"i": 1, "speaker": "lead", "sure": true, "text": ""}}]}}"""
+
+
+DIALOGUE_REVIEW_PROMPT = """复核以下存疑字幕的说话人。图上的编号是字幕编号，同一编号可有两帧。
+角色：{cast}
+待复核字幕（编号|时间|原文|上下文初判；前后句供参考）：
+{rows}
+只有画面和上下文支持才写 sure: true。看不出就保留待确认。画面出现的人也可能在听别人说话。
+speaker 用已知 id、narrator、title 或 null。若画面能明确辨认出新说话角色，可添加 characters（id 用短英文，不与已知 id 重复）。
+只返回 JSON：{{"characters": [{{"id": "clerk", "name": "", "role": "店员", "frame": 1}}],
+"lines": [{{"i": 1, "speaker": "clerk", "sure": true}}]}}"""
+
 CAST_PROMPT = """你在给一部 AI 短剧做"剧本逆向"。下面几张图是这条视频的分镜联系表：每个格子是一个镜头的中间帧，左上角白底黑字是镜头编号。
 每个镜头的字幕（OCR，可能有误）：
 {subtitles}
@@ -14,7 +43,7 @@ CAST_PROMPT = """你在给一部 AI 短剧做"剧本逆向"。下面几张图是
    - id：英文小写短标识（如 groom、bride、chef）
    - role：中文身份（新郎、新娘、厨师…）
    - importance：lead（主角）| supporting（配角）| extra（群演）
-   - appearance：外貌与服装的具体描述（性别、年龄感、发型、脸型、服装颜色款式、配饰），足够让画师单独画出这个人
+   - appearance：一句话写有助于辨认这个人的外貌特征
    - shots：出现的镜头编号列表（包括背影、远景小人）
 
 只返回 JSON：
@@ -40,8 +69,7 @@ SERIES_FACES = """
 几个长得像的人（兄弟、同款打扮）要对着这张图逐个分清，不要按衣服猜。"""
 
 
-# Fast mode: several shots per call, each shot one strip image (first | middle | last frame), the staging questions
-# folded in. Relays bill per call, so this is most of the saving; the per-second acting pass waits for `deepen`.
+# Several shots per call, each with one first / middle / last frame strip and its staging.
 SHOT_BATCH_PROMPT = """你在给一部短剧做逐镜头拆解。剧情：{summary}
 
 已知角色：
@@ -61,7 +89,6 @@ SHOT_BATCH_PROMPT = """你在给一部短剧做逐镜头拆解。剧情：{summa
   "in_first": ["首帧里能看到的角色 id"], "in_last": ["尾帧里能看到的角色 id"],
   "speaker": "正在说话的角色 id；没人说写 null；画外音写 offscreen", "lip_visible": true,
   "emotion": "情绪基调", "action_summary": "一句话：首帧到尾帧发生了什么",
-  "motion_prompt": "给视频模型的中文提示词：按时间顺序写动作、表情变化、口型、运镜，40-80 字，不写字幕和画风",
   "change": "small|large", "has_burned_text": true,
   "staging": {{"angle": "eye|high|low|dutch|pov|ots", "ots_of": "过肩镜头前景那人的 id，不是就空",
               "people": {{"角色id": {{"facing": "left|right|camera|away|down", "looking_at": "角色 id 或 camera/offscreen_left/offscreen_right/down/none"}}}},
@@ -97,31 +124,10 @@ SHOT_PROMPT = """你在给一部短剧做逐镜头拆解，要把这个镜头从
   "lip_visible": true,
   "emotion": "这个镜头的情绪基调（如：震惊、搞笑、得意、温馨）",
   "action_summary": "一句话：从首帧到尾帧发生了什么",
-  "motion_prompt": "给视频模型的中文提示词：按时间顺序描述人物动作、表情变化、口型（说话就写'他激动地说话'），以及运镜。50-120字，不要写字幕内容，不要写画风",
   "change": "small|large（首帧到尾帧画面内容变化大不大）",
   "has_burned_text": true
 }}
 """
-
-
-PERFORMANCE_PROMPT = """你在给一部 AI 短剧做"表演拆解"，目的是让视频模型在换了角色之后，逐秒复现原镜头里演员的表演。
-下面 {n} 张图是同一个镜头按时间顺序抽的帧（镜头时长 {duration:.2f}s），每张图的时间点（相对镜头开头）依次是：{times}。
-这一镜的字幕（相对时间）：{subtitles}
-画面里的角色（id：身份）：
-{cast}
-
-只看画面，如实描述每个角色的脸和身体在时间上怎么变化。要求：
-- 表情要写具体的五官动作（眉毛、眼睛、嘴、头部、肩手），不要只写"开心/惊讶"这种标签。
-- 嘴：写清楚每段时间是在说话（张合幅度大/小）、大笑、微笑、抿嘴还是闭嘴。
-- 情绪强度如实写：夸张的就写夸张；如果全程都是惊慌，不要写成"转为微笑"。
-- 只写看得到的角色；背对镜头的写"背对镜头，看不到脸"。
-
-只输出 JSON：
-{{"overall": "这一镜整体情绪和强度，一句话",
-  "beats": [{{"t0": 0.0, "t1": 1.2, "who": "角色 id", "face": "五官动作", "mouth": "说话/大笑/微笑/闭嘴…及幅度", "body": "头/手/身体动作"}}],
-  "camera": "镜头运动，没有就写固定",
-  "motion": "给视频模型的一段镜头描述：场景、人物站位和朝向、运镜、动作和表情变化，必须和 beats 一致",
-  "avoid": ["和原片相比视频模型容易做错、需要明确禁止的表演，比如：不要笑、不要转头看镜头"]}}"""
 
 
 SUBS_PROOFREAD_PROMPT = """下面是用 OCR 从一部短剧画面里识别出的字幕，按时间顺序编号。OCR 常把形近字认错，
@@ -193,7 +199,6 @@ IDENTITY_PROMPT = """核对一部短剧的角色表：{a} 和 {b} 会不会其�
 先在 analysis 里比较两人的脸（脸型、眉眼、鼻子、嘴）、身材，再结合线索和剧情逻辑下结论。没有把握就写 false。
 只输出 JSON：{{"analysis": "...", "same": true 或 false, "reason": "一句话依据"}}"""
 
-# Every generated clip, any mode: identity, human leaks and whose mouth moves, frame by frame.
 
 
 SCENES_PROMPT = """你在给一部短剧/漫剧做深度拆解（"读剧本"）。图是分镜联系表：每格是一个镜头的中间帧，左上角是镜头编号。
@@ -204,11 +209,10 @@ SCENES_PROMPT = """你在给一部短剧/漫剧做深度拆解（"读剧本"）�
 {table}
 
 任务：
-1. style_bible：画风档案，整部片统一的视觉规则：
+1. style_bible：概括视觉风格：
    - kind：真人感AI短剧 | 2D动漫 | 3D动画 | 动态漫画 | 实拍 | 其他
    - rendering：渲染和质感（如：写实电影感、柔光磨皮；赛璐璐平涂、粗描边、网点）
    - palette：主色调；lighting：光线
-   - character_design：角色设计的共同规则（头身比、眼睛画法、美颜程度…）；真人感写"写实比例"
    - fx：这部剧反复使用的特效和包装（闪白转场、震屏、速度线、推近特写、花字/拟声字、慢动作、分屏…），没有就空列表
 2. scenes：把镜头按"同一地点、同一段连续时间"分场（插入的回忆、转场后到了别处就是新的一场）。每场：
    id（S1、S2…）、shots：[起始镜号, 结束镜号]（连续区间；所有场按顺序覆盖全部镜头，不重叠）、
@@ -218,31 +222,11 @@ SCENES_PROMPT = """你在给一部短剧/漫剧做深度拆解（"读剧本"）�
    回忆场的 day 写它在故事里发生的那天（不知道就写 "回忆"），不要打断现在时间线的编号
 
 只返回 JSON：
-{{"style_bible": {{"kind": "", "rendering": "", "palette": "", "lighting": "", "character_design": "", "fx": []}},
+{{"style_bible": {{"kind": "", "rendering": "", "palette": "", "lighting": "", "fx": []}},
   "scenes": [{{"id": "S1", "shots": [1, 8], "location": "", "time": "", "day": "D1", "flashback": false, "present": ["groom"]}}]}}"""
 
 
-SCENE_LOOKS_PROMPT = """这是一部短剧第 {sid} 场（镜头 {a}–{b}，{location}，{time}）的几张画面：{pics}。
-这一场的角色（括号里是角色表的外貌，只供参考，以画面为准）：
-{cast}
-这一场的逐镜描述：
-{table}
-
-为每个角色写出这一场里的"造型状态"，分四项：
-- wear：服装（颜色、款式）和配饰（项链、眼镜、领巾、鞋）
-- hair：发型；戴假发要写明"假发"
-- face：脸上额外的东西（面膜、伤口、污渍、被泼的红酒、明显的妆），没有就空
-- props：拿在手里或随身的道具，写清哪只手（左手/右手/双手/放在桌上/夹在腋下）和状态
-  （满杯/半杯/空杯、点着的烟、合上的文件夹、碎了的手机），没有就空。看不清哪只手就只写道具
-不要写五官和长相，只写造型。
-同一场里中途有变化（摘假发、脱外套、被泼红酒、敷上面膜，道具换手、喝空、摔碎、递给别人）写进 changes：
-从哪一镜开始，变化后的完整四项（没变的项也要照抄，道具给了别人就在两个人的 changes 里都写）。
-画面里看不到的角色不写。
-只返回 JSON：{{"looks": {{"角色id": {{"wear": "", "hair": "", "face": "", "props": ""}}}},
-  "changes": [{{"shot": 镜号, "who": "角色id", "wear": "", "hair": "", "face": "", "props": ""}}]}}"""
-
-
-BEATS_PROMPT = """你是短剧/漫剧的编剧兼剪辑指导，在给一集剧做"看点拆解"：你要指出这一集靠哪些东西抓住观众，哪些东西丢了观众就不买账。
+BEATS_PROMPT = """你是短剧/漫剧的编剧兼剪辑指导，在给一集剧做"看点拆解"：你要指出这一集靠哪些东西抓住观众。
 剧情：{summary}
 前情：{prior}
 角色：
@@ -262,7 +246,6 @@ feel 是观众此刻的情绪，只能取这八个字之一：
    type 取：hook（开头钩子）、setup（铺垫）、conflict（冲突）、reversal（反转）、reveal（揭露身份或真相）、climax（高潮）、
    payoff（情绪兑现：爽点、打脸、甜点、笑点）、cliffhanger（结尾钩子）。
    每条写 type、feel、shots（这个节拍覆盖的全部镜号）、what（发生了什么）、
-   must_keep（这段戏最不能丢的具体东西：哪个表情、动作、台词口型、道具、镜头节奏）、
    pays（这个节拍放掉的是哪一次憋、兑现的是哪个悬念或伏笔：写镜号和一句话；是前几集留下的写"前情：……"；不是兑现就空）。
    有前情时，开头是在接上一集的钩子还是另起一段，写进第一条的 what。
 2. shots：每一镜都要给：
@@ -271,8 +254,6 @@ feel 是观众此刻的情绪，只能取这八个字之一：
    - priority：must（看点镜头，丢了这集就不成立：每个 beat 里最关键的那一两镜，合计约占全片一到两成）| high（重要情绪或信息）| normal
    - function：这一镜在剧情里的作用和情绪落点，一句话，写"谁对谁做成了什么、观众此刻什么感觉"
      （如"姐姐当场威慑弟弟，观众觉得好笑""沈总身份第一次露馅，观众期待打脸"）。这是这一镜真正起作用的地方
-   - keep：这一镜最不能丢的 1–3 个具体元素（短语，如"沈总推眼镜的慢动作""姐姐举鸡毛掸子作势要打"），normal 可为空；
-     keep 是实现 function 的手段，改编换了场景道具时可以换成对应的新东西
    - fx：这一镜的特效和包装（闪白、震屏、花字、推近、慢动作…），没有就空
    - transition_in：从上一镜进到这一镜的方式：cut | white_flash | fade | dissolve | whip | match
 3. info_gaps：这一集在用的信息差（有人知道、有人被蒙在鼓里：隐藏身份、装穷、误会、秘密、观众先知道的真相）。每条：
@@ -281,15 +262,15 @@ feel 是观众此刻的情绪，只能取这八个字之一：
    play（这一集怎么拿它做戏：差点露馅、将错就错、当众揭穿……）。没有就空列表。
 
 只返回 JSON：
-{{"beats": [{{"type": "hook", "feel": "悬", "shots": [1, 2], "what": "", "must_keep": "", "pays": ""}}],
-  "shots": [{{"i": 1, "role": "hook", "feel": "悬", "priority": "must", "function": "", "keep": [""], "fx": [], "transition_in": "cut"}}],
+{{"beats": [{{"type": "hook", "feel": "悬", "shots": [1, 2], "what": "", "pays": ""}}],
+  "shots": [{{"i": 1, "role": "hook", "feel": "悬", "priority": "must", "function": "", "fx": [], "transition_in": "cut"}}],
   "info_gaps": [{{"what": "", "knows": ["观众"], "blind": [""], "from": 1, "to": null, "play": ""}}]}}"""
 
 
 # Text in the picture that is not a subtitle line (breakdown.screen_text): OCR finds it, this says what it is.
 
 
-# Fast mode: the same question for several shots in one call (one frame per shot, in order).
+# The same question for several shots in one call (one frame per shot, in order).
 SCREEN_TEXT_BATCH_PROMPT = """下面 {n} 张图依次是短剧这几个镜头的画面：{order}。OCR 在画面里（字幕之外）读到这些文字，镜号|序号|文字|大概位置：
 {texts}
 判断每段文字是什么：
@@ -300,18 +281,6 @@ SCREEN_TEXT_BATCH_PROMPT = """下面 {n} 张图依次是短剧这几个镜头的
 - watermark：台标、平台水印、账号名、角标
 OCR 认错的乱码、看不出是字的纹理写 noise。
 只输出 JSON：{{"texts": [{{"shot": 镜号, "i": 序号, "kind": "scene|bubble|overlay|aigc|watermark|noise"}}]}}"""
-
-
-SCREEN_TEXT_PROMPT = """图是短剧第 {index} 镜的画面。OCR 在画面里（字幕之外）读到这些文字，序号|文字|大概位置：
-{texts}
-判断每段文字是什么：
-- scene：场景里真实存在的字：招牌、门牌、手机/电脑屏幕、文件、合同、菜单、包装、衣服上的字、车牌
-- bubble：漫画对话气泡、思考泡泡里的字（气泡是画面的一部分）
-- overlay：后期叠加上去的包装字：花字、拟声字（"啪""震惊"）、强调大字、标题、贴纸、箭头旁的说明、"三年后"这类时间字幕
-- aigc：AI 生成内容标识（"AI生成""人工智能合成""本视频由AI生成""AIGC"之类）
-- watermark：台标、平台水印、账号名、角标
-OCR 认错的乱码、看不出是字的纹理写 noise。
-只输出 JSON：{{"texts": [{{"i": 序号, "kind": "scene|bubble|overlay|aigc|watermark|noise"}}]}}"""
 
 
 STAGING_PROMPT = """图是短剧第 {index} 镜的画面（{size}）。画面里的角色：{people}
@@ -328,25 +297,6 @@ STAGING_PROMPT = """图是短剧第 {index} 镜的画面（{size}）。画面里
 {{"angle": "eye", "ots_of": "", "people": {{"角色id": {{"facing": "left", "looking_at": "另一个角色id"}}}}, "power": "",
   "effects": [{{"what": "", "color": "", "from": ""}}], "marks": [], "panels": 1}}"""
 
-# An episode's expressions per main character (breakdown.expressions): how many moods carry the episode.
-
-
-EXPRESSIONS_PROMPT = """下面是一集短剧里每个主要角色逐镜的表情（镜号:表情）：
-{rows}
-把每个角色的表情归并成 3 到 8 种（意思相近的合成一种，比如"冷笑""嘴角上扬的嘲讽"合成"冷笑"），每种给：
-name（两到四个字）、look（脸上具体什么样：眉、眼、嘴，一句话，用来画表情设定图）、shots（用到这种表情的镜号）。
-只输出 JSON：{{"characters": {{"角色id": [{{"name": "", "look": "", "shots": [1]}}]}}}}"""
-
-# A physical contact (slap, splash, push, grab, hug, hand-over) and when it happens: the original mix has the hit,
-# the regenerated action must land on it. Frames are numbered with their time in the shot.
-
-
-CONTACT_PROMPT = """这些图按时间顺序取自短剧第 {index} 镜（时长 {duration:.2f}s），每张图的时间（相对镜头开头）依次是：{times}。
-这一镜的动作描述：{actions}
-这一镜里有没有身体接触或道具碰到人/物的瞬间（扇巴掌、泼水泼酒、推搡、抓手腕、拥抱、亲吻、递交东西、拍桌、摔东西、关门、碰杯）？
-有的话给出每个接触瞬间：who（动作发出者角色 id）、to（承受者角色 id 或物件）、action（短语，如"姐姐把红酒泼到沈总脸上"）、
-t（接触发生的时间，秒，相对镜头开头：取刚好接触的那两张图之间）、hand（左手/右手/双手/不涉及）。没有就空列表。
-只输出 JSON：{{"contacts": [{{"who": "", "to": "", "action": "", "t": 0.0, "hand": ""}}]}}"""
 
 
 REPORT_PROMPT = """你是短剧爆款拆解师，给编剧和制片写一份"这一集为什么好看、套路是什么、怎么拿来用"的拆解。
@@ -454,35 +404,6 @@ PUNCT_PROMPT = """下面是一集短剧的台词，按时间顺序，每行：�
 
 只输出 JSON：{{"lines": [{{"i": 0, "text": "加好标点的这一行"}}, ...]}}，每一行都要有。"""
 
-SCRIPT_POLISH_PROMPT = """你是短剧编剧，在把一集剧的逐镜头拆解整理成正式剧本。下面按场次列出：场次号、地点和时间的原文，
-然后按顺序是△动作段（编号 A0、A1…，由逐镜头描述拼成，啰嗦、重复、夹着镜头语言）和台词（编号 L0、L1…，字幕识别出来的）。
-
-请做四件事：
-1. 每场的场次头：time 只能是 日 / 夜 / 晨 / 昏 之一（回忆场按回忆里的时间）；place 只能是 内 / 外；
-   location 是简洁的地点名（不超过 12 个字，去掉括号里的说明，同一个地方前后用同一个名字）。
-2. 把每个动作段改写成剧本里的动作描写：只写观众看得见的动作、反应和关键道具，用人物名字，不写镜头语言
-   （推拉摇移、特写、画面左侧、背对镜头、镜头给到）；同一个动作只写一次；一般一两句，不超过 50 个字。
-   和前后重复、没有新信息的段，text 给空字符串。不要编造原文里没有的情节。
-   动作原文是逐镜看图写的，常把一句话安到画面里的人头上（"容遇喊等等"）：谁说了什么以下面标了说话人的台词为准，
-   动作里转述台词的地方删掉，和台词的说话人对不上的更要删。
-3. 给这些龙套角色起一个剧本里用的称呼（2–6 个字，比如"前台员工""保镖"），按原文描述，放进 names：
-{extras}
-   同一个龙套 id 常常其实是几个人（比如广播里的声音和柜台的两个店员）。台词前标了〔龙套 id〕的，
-   如果按剧情是不同的人说的，在 lines 里给那一句一个 who（2–6 个字，如"广播员""店员甲""店员乙"），同一个人前后用同一个称呼。
-4. 字幕识别有时把画面里的招牌、门牌、电话号码、Logo、水印读进台词，成了乱码（比如"777LLL111""GONEB0SURN""Atantee"）。
-   有这种乱码的台词，在 lines 里给出删掉乱码后的 text：只能删字，不能改字、加字、换说法；整句都是乱码给空字符串。
-   正常的英文词（VICTORY、MBTI、idol）和读得通的台词不要动，也不要列出来。
-
-剧情：{summary}
-
-{body}
-
-只输出 JSON：{{"scenes": [{{"no": "1-1", "time": "日", "place": "外", "location": "游乐场"}}, ...],
-"actions": [{{"id": "A0", "text": "改写后的动作"}}, ...], "names": {{"角色id": "称呼"}},
-"lines": [{{"id": "L3", "who": "广播员"}}, {{"id": "L9", "text": "删掉乱码后的台词"}}, ...]}}"""
-
-
-# rea-video survey (perceive.survey): its task file carries the instructions, the material and the questions
 SURVEY_PROMPT = """{instructions}
 
 请求：

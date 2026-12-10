@@ -177,7 +177,7 @@ def prior_of(root: Path, ser: dict, ep: int, recap_eps: int = 3) -> dict | None:
             "faces": {cid: str(faces[cid]) for cid in cast if cid in faces}}
 
 
-def analyze_all(root: Path, workers: int = 6, use_vlm: bool = True, full: bool = False) -> list[dict]:
+def analyze_all(root: Path, workers: int = 6, use_vlm: bool = True) -> list[dict]:
     """Bring every episode, in order, up to analysis + breakdown + report, each with the context of the ones before.
     Done episodes are skipped; one done without some earlier episode's context is done again with it (unless it is
     locked). With the model on, the run stops at the first episode it cannot finish: every later one would be
@@ -201,7 +201,7 @@ def analyze_all(root: Path, workers: int = 6, use_vlm: bool = True, full: bool =
                 LOG.info("第 %d 集拆的时候没带上第 %s 集的前情：带着前情重拆（原来的存在 data/story.prev.json）", e["ep"], gap)
                 again = True
             LOG.info("第 %d 集 …", e["ep"])
-            episode(work, use_vlm=use_vlm, workers=workers, full=full, prior=prior_of(root, ser, e["ep"]), resume=not again)
+            episode(work, use_vlm=use_vlm, workers=workers, prior=prior_of(root, ser, e["ep"]), resume=not again)
         except Exception as exc:
             rest = len(chain) - k - 1
             msg = str(exc)
@@ -481,11 +481,8 @@ def render(root: Path, ser: dict | None = None) -> None:
     ser = ser or load(root)
     if ser.get("rows"):
         layout.put(layout.page(root, "series.html"), to_html(ser))
-    from .checks import lint
     for e in ser["episodes"]:
         story = _story(root, e)
-        if story and story.get("shots"):
-            story["lint"] = lint(story)  # as the checks stand today; shown, not saved
         if story and story.get("breakdown"):
             write_review(story, root / e["dir"])
             report_page(root / e["dir"], story=story)

@@ -43,18 +43,16 @@ The agent installs the CLI, learns the workflow ([skills/rea-toon/SKILL.md](skil
 
 **Agent plugin.** Add `JuneYaooo/rea-toon` as a marketplace in Codex or Claude Code, then install `rea-toon@rea-toon`. In Claude Code, choose an install scope in the plugin details panel. Ask the agent to set up the CLI the first time you use the skill.
 
-**Vision is required.** The breakdown looks at every shot, so you need at least one of these: an agent that can see images (Claude Code and Codex both can), or a vision model with an OpenAI-compatible API configured for rea-toon (Gemini, Doubao, Qwen-VL…). By default the agent answers itself and no key is needed; for a long series (dozens or hundreds of episodes), configure the API model: billed per call, and it runs in parallel.
+**By default, rea-toon writes one `script.md` listing the characters and their lines.** It reads visible subtitles, samples frames to identify characters, and checks only uncertain speakers against the video. Use an agent or an API model that can see images.
 
-**Breaking down a drama uses a lot of tokens**: every episode means looking at dozens of frame grids, about 30 vision calls. For a series, try 5 episodes first to see the results and the cost, then go on with the rest (the agent can break down just the first 5).
-
-Each breakdown gives you two outputs:
+Ask the agent for **detailed analysis** to get both outputs below. The demo above shows this mode.
 
 - **Pages, for you**: open one `index.html`. It holds the study, the script and the shot script.
 - **[VIDEO.md](https://videomd.github.io/videomd/), for your AI**: `VIDEO.md` + `video/`, the same open format as [rea-video](https://github.com/JuneYaooo/rea-video). Ask your agent anything about the drama later, or hand it to other tools: they read this instead of watching the video again.
 
 > **Your language.** The breakdown is written in the language you talk to your agent in: the summaries, per-shot notes, report, script actions and the pages' own headings. Dialogue and subtitles stay in the drama's original language. Page frames are built in for English and Chinese; for other languages the content is written in your language inside an English frame.
 
-## What you get
+## Detailed analysis
 
 One bar on top: which episode (series only) and one of three views.
 
@@ -62,7 +60,7 @@ One bar on top: which episode (series only) and one of three views.
 |---|---|---|
 | **Study** | Why it works and what you can take from it | The hook in one line, why viewers stay, weak spots, a reusable formula, remix ideas, the pacing curve and structure; the evidence (emotion ledger, information gaps, characters and pairings, production load) is folded at the bottom |
 | **Script** | What the script looks like | Standard short-drama script format: scenes, characters, actions, punctuated lines, OS / inner voice / narration; exports to PDF |
-| **Shot script** | How each shot is filmed | Character sheets (headshot, looks, a voice sample cut from the original vocal track); per shot: thumbnail, framing, what happens, lines, sound, motion, duration; exports to PDF |
+| **Shot script** | How each shot is filmed | Character sheets (headshot and reference frame); per shot: thumbnail, framing, what happens, lines, sound, motion, duration; exports to PDF |
 
 - Click any "shot N" or thumbnail and that part of the original plays in the corner, so you can check every claim against the picture.
 - A series also gets the cross-episode view: phases, recurring tropes, character arcs, setups and payoffs, episode-end hooks, paywall points.
@@ -87,7 +85,7 @@ One video or a whole series; a series can stop and pick up where it left off. Th
 1. **Split**: the whole episode is looked at on a few overview sheets first, then closer where a transition or a doubt is, so dissolves and wipes are cut too; [rea-video](https://github.com/JuneYaooo/rea-video) cuts the shots there and separates voice from music; local OCR reads the subtitle track, only text on the subtitle line.
 2. **Cast**: a character table (disguises and costume changes merged into one person), then who is on screen in each shot and what they do.
 3. **Lines**: who says every line across the episode; lines where that disagrees with what the shots show are settled by looking at the frames.
-4. **Read the script**: scenes and the look in each, text on screen, camera angles and eyelines, dramatic beats, the point and emotion of every shot, information gaps; in a series every episode is read with what came before.
+4. **Read the script**: scene boundaries and visual style, text on screen, camera angles and eyelines, dramatic beats, the point and emotion of every shot, information gaps; in a series every episode is read with what came before.
 5. **Results**: code measures pacing, the emotion ledger and screen time; then the report, the script and the shot script are written, and the pages and the VIDEO.md package are built.
 
 Every call comes with evidence (shot number, time, line, frame). Fix what it got wrong and rebuild the pages.

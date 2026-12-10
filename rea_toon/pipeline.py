@@ -3,10 +3,9 @@
     ingest      source -> work/source.mp4                                  ingest.py
     perceive    shots, frames, subtitles, cast, per-shot read               perceive.py
     refine      who says each line, one id per person                       refine.py
-    breakdown   scenes and looks, screen text, staging, motion, beats       breakdown/
+    breakdown   scenes, screen text, staging, motion, beats       breakdown/
     report      pacing, payoffs, screen time, tropes -> pages/report.html   report.py
     (review)    a person reads pages/breakdown.html and edits story.json
-    deepen      per-second acting + contacts, on top of a fast analysis       breakdown/
     lock        approval of the reviewed breakdown                          story.py
 
 Every stage here loads story.json, changes it, redoes the code-only checks (checks.py) and saves it with what is made
@@ -14,7 +13,7 @@ from it: the review page for people and the VIDEO.md package for models (videomd
 sits is layout.py. A stage that re-asks the model for the breakdown unlocks the story; report never writes story.json.
 `episode` runs perceive -> breakdown -> report and skips what is done, so running `analyze` again (the agent does
 after each round of answers, a person does after editing story.json) never throws the reviewed story away; only an
-explicit change (other --cuts, --full on a fast story) perceives again, and the story before is kept in data/.
+explicit change (other --cuts or --lang) perceives again, and the story before is kept in data/.
 """
 
 from __future__ import annotations
@@ -56,14 +55,14 @@ def _save(work: Path, story: dict, unlock: bool = False) -> None:
 # ---- stages ----
 
 def perceive(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[float] | None = None,
-             prior: dict | None = None, full: bool = False) -> dict:
+             prior: dict | None = None) -> dict:
     """A new story.json from work/source.mp4 (replaces the old one), refined when the model is on.
-    prior: what earlier episodes of a series settled (series.prior_of); full: one call per shot + acting pass.
+    prior: what earlier episodes of a series settled (series.prior_of).
     A story already there (hand edits, a lock) is copied to data/story.prev.json first."""
     if layout.story(work).is_file():
         layout.put(layout.prev(work, "story.json"), layout.story(work).read_text(encoding="utf-8"))
         LOG.info("重新感知：原来的 story.json 存在 data/story.prev.json")
-    story = perceive_mod.perceive(work, use_vlm=use_vlm, workers=workers, cuts=cuts, prior=prior, full=full)
+    story = perceive_mod.perceive(work, use_vlm=use_vlm, workers=workers, cuts=cuts, prior=prior)
     story["lang"] = lang_mod.of(work)  # what the model wrote it in; another --lang later redoes the episode
     if use_vlm:
         refine_mod.refine(story, work, for_work(work))
@@ -105,16 +104,8 @@ def breakdown(work: Path, workers: int = 6, prior: dict | None = None) -> dict:
         story["prior"] = prior
     if story.get("breakdown"):
         layout.put(layout.prev(work, "story.json"), before)
-        LOG.info("重做深度拆解：旧版本存在 data/story.prev.json（手改过的看点/造型可以从这里抄回来）")
+        LOG.info("重做深度拆解：旧版本存在 data/story.prev.json（手改过的看点可以从这里抄回来）")
     bd.run(story, work, for_work(work), workers)
-    _save(work, story, unlock=True)
-    return story
-
-
-def deepen(work: Path, workers: int = 6) -> dict:
-    """What a fast analysis left out: the per-second acting and contact passes."""
-    story = load(work)
-    bd.deepen(story, work, for_work(work), workers)
     _save(work, story, unlock=True)
     return story
 
@@ -131,7 +122,6 @@ def pages(work: Path) -> list[Path]:
         series.render(work)
         return [layout.site(work), layout.series_entry(work)]
     story = load(work)
-    story["lint"] = lint(story)  # as the checks stand today; shown, not saved
     if story.get("breakdown"):
         write_review(story, work)
     rp.render(work, story=story)
@@ -183,14 +173,14 @@ def _relang(work: Path, story: dict | None) -> bool:
     return bool(story) and lang_mod.norm(story.get("lang")) != lang_mod.of(work)
 
 
-def _asked_again(story: dict, cuts: list[float] | None, full: bool) -> bool:
-    """The command asks for another perception than the one on disk: other forced cuts, or --full on a fast story.
+def _asked_again(story: dict, cuts: list[float] | None) -> bool:
+    """The command asks for another perception than the one on disk: other forced cuts.
     cuts=None (the option left out) keeps the cuts the story was made with."""
-    return (cuts is not None and sorted(cuts) != sorted(story.get("cuts") or [])) or (full and story.get("depth") == "fast")
+    return cuts is not None and sorted(cuts) != sorted(story.get("cuts") or [])
 
 
 def episode(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[float] | None = None,
-            full: bool = False, prior: dict | None = None, resume: bool = True) -> dict:
+            prior: dict | None = None, resume: bool = True) -> dict:
     """perceive -> breakdown -> report, each stage only when it is not done yet (or the command asks for another
     perception, `_asked_again`). resume=False redoes every stage (answers are cached: only what changed costs
     anything); a series uses it for an episode that was broken down without an earlier one's context.
@@ -200,8 +190,8 @@ def episode(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[float
         LOG.info("换了语言（%s → %s）：每一步按新语言重做（原来的 story.json 存在 data/story.prev.json）",
                  lang_mod.norm(story.get("lang")), lang_mod.of(work))
         resume = False
-    if not resume or not _perceived(story) or _asked_again(story, cuts, full):
-        story = perceive(work, use_vlm=use_vlm, workers=workers, cuts=cuts, prior=prior, full=full)
+    if not resume or not _perceived(story) or _asked_again(story, cuts):
+        story = perceive(work, use_vlm=use_vlm, workers=workers, cuts=cuts, prior=prior)
     else:
         meta = layout.data(work, "source.json")
         if meta.is_file() and (src := json.loads(meta.read_text(encoding="utf-8"))) != story.get("source"):

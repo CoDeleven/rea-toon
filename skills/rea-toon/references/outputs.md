@@ -1,5 +1,7 @@
 # 产物：一个拆解目录里有什么、怎么读
 
+默认流程输出工作目录顶层的 `script.md`。以下目录结构适用于 `--analysis`。
+
 拆一集得到一个目录。顶上只有三样东西，对应三种读法；其余按用途放在子目录里。
 
 ```
@@ -11,7 +13,7 @@ work/<名字>/
   video/         拆片包正文：scenes.md timeline.md content.md cast.md x-report.md shots/NN.md transcript.vtt
   pages/         index.html 里显示的页面：report.html script.html storyboard.html breakdown.html；script.md、*.pdf
   frames/        每镜的首 / 中 / 尾帧，中帧取最靠中间的关键帧（动作停下、转折的那一下；story.json 里的路径相对本目录）
-  characters/    每个角色的头像、造型图、配音样本；分镜缩略图在 characters/shots/
+  characters/    每个角色的头像和原片参考帧；分镜缩略图在 characters/shots/
   data/          程序数据：source.json report.json subtitles.json / .srt，*.prev.json（重做前的备份）
   analysis/      中间产物：模型答案缓存 vlm_cache/、等 agent 作答的题 agent/、联系表、看图用的拼图
   decomp/        rea-video 量出来的：切点、人声 / 配乐分轨
@@ -47,7 +49,6 @@ work/<剧名>/
 整部剧从根目录的 `SERIES.md` 读起：一句话卖点、主冲突、情绪打法、主要角色，然后是地图——`pages/series.md`（跨集拆解全文）、
 `pages/script.md`（全剧剧本）、每集一行的 `epNN/VIDEO.md`（时长、情绪节点数、这一集的卖点）。上百集时这一页也只有几千 token，
 按它挑要读的集。`SERIES.md` 是 rea-toon 自己的索引，不属于 VIDEO.md 规范；每集的卡片里 `related` 写着它是哪部剧的第几集、接哪一集。
-「要处理的问题」里标着"要细拆时"的那条（快拆没做逐秒表演）只学剧不用管。
 
 卡片里 rea-toon 自己加的字段：`x-format`（类型 id，见 [report.md](report.md)）、`x-review`（`unlocked` 待审 / `locked` 已锁定 / `stale` 锁定后改过）。
 `readers` 里有 `human` 表示有人审过并 lock。

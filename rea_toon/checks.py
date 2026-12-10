@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from .lang import part as _part
 from .refine import identity_pairs
-from .story import differs, has_look, lines_of, look_in, look_parts, look_split, scene_of, story_day
+from .story import lines_of, scene_of
 from .subtitles import NARRATOR, line_mode
 
 _ = _part("package")  # page words: rea_toon/i18n/en_package.py
@@ -147,7 +147,6 @@ def lint(story: dict) -> list[dict]:
     out = []
     add = lambda level, shot, msg: out.append({"level": level, "shot": shot, "msg": msg})
     ids = {c["id"] for c in story["characters"]}
-    main = {c["id"] for c in story["characters"] if c.get("importance") != "extra" and "crowd" not in c["id"]}
     bd = story.get("breakdown") or {}
     if not bd:
         add("error", None, _("还没做深度拆解（rea-toon redo breakdown）"))
@@ -173,45 +172,15 @@ def lint(story: dict) -> list[dict]:
                 add("warn", i, _("台词「{line}」标成 {who} 在画面里说，但这一镜没标出 {who}").format(line=x["text"], who=x["speaker"]))
         for c in here - ids - {"crowd", None}:
             unknown.setdefault(c, []).append(i)
-        perf = s.get("performance")
-        if here & main and (not perf or perf.get("error")) and story.get("depth") != "fast":
-            add("error", i, _("有主要角色但没有表演拆解（逐秒表情/口型）"))
         if s["duration"] > 15 and not story.get("cuts"):
             add("warn", i, _("{secs:.1f}s 超过 15 秒：用 analyze --cuts 切开").format(secs=s["duration"]))
-        if s.get("contacts_error"):
-            add("warn", i, _("身体接触拆解失败：这一镜的接触时间没有，重跑 rea-toon redo breakdown"))
         for t in s.get("screen_text") or []:
             if t.get("kind") == "unknown":
                 add("warn", i, _("画面里的字「{text}」没分出是场景文字还是花字（在 story.json 的 screen_text 里填 kind）").format(text=t["text"]))
         if bd and (not s.get("key") or s["key"].get("missing")):
-            add("error", i, _("没有看点拆解（role/priority/keep）"))
+            add("error", i, _("没有看点拆解（role/priority）"))
         elif bd and s["key"].get("priority") == "must" and not s["key"].get("function"):
             add("warn", i, _("必保镜头没有写剧情功能（这一镜做成了什么、观众什么感觉）"))
-        if bd:
-            sc = scene_of(story, i)
-            for c in sorted(here & main):
-                if sc and not look_in(story, c, i):
-                    add("warn", i, _("{who} 在第 {scene} 场没有造型描述").format(who=c, scene=sc["id"]))
-    scenes = bd.get("scenes") or []
-    for sc in scenes:
-        if sc.get("error"):
-            add("error", None, _("第 {scene} 场造型拆解失败：{error}").format(scene=sc["id"], error=sc["error"]))
-    # same story day, next scene with this person: an outfit that changes in between is either the story (a costume
-    # change the scene shows) or a misread that would put two outfits on one person within the day
-    last: dict[tuple[str, str], tuple[dict, str]] = {}
-    for sc in scenes:
-        for cid in sorted(main):
-            if not has_look(sc, cid) or not story_day(sc):
-                continue
-            start = look_split((sc.get("looks") or {}).get(cid))["wear"] if cid in (sc.get("looks") or {}) else ""
-            prev = last.get((story_day(sc), cid))
-            if prev and start and prev[1] and differs(start, prev[1]):
-                add("warn", sc["shots"][0], _("{who} 在同一剧情日 {day} 里，第 {before} 场结尾穿「{was}」，"
-                                              "第 {scene} 场开头穿「{now}」：确认是剧情里换了衣服，不是拆解看错").format(
-                    who=cid, day=sc.get("day"), before=prev[0]["id"], was=prev[1], scene=sc["id"], now=start))
-            end = look_parts(story, cid, sc["shots"][1]).get("wear", "")
-            if end:
-                last[(story_day(sc), cid)] = (sc, end)
     for i, j, a, b in axis_flips(story):
         add("warn", j, _("{a} 和 {b} 在镜{i}是{a}左{b}右，到镜{j}左右换了（同一场）：可能越轴，"
                          "可能是原片就这样拍，也可能是拆解看错了位置").format(a=a, b=b, i=i, j=j))
@@ -224,9 +193,6 @@ def lint(story: dict) -> list[dict]:
     for c, at in sorted(unknown.items(), key=lambda kv: kv[1][0]):
         add("warn", at[0], _("画面里的 {who}（镜{shots}）不在角色表里：是有戏的人就加进角色表，"
                              "是尸体/物件/背景就不用管").format(who=c, shots=_("、").join(map(str, at))))
-    if story.get("depth") == "fast":  # enough to read the drama; deepen adds the acting and contact passes
-        add("error", None, _("快拆没做逐秒表演和身体接触拆解：只看拆解不用管；要补就跑 rea-toon deepen"))
-        out[-1]["for"] = "deepen"  # nothing to fix for someone who only reads the breakdown
     must = sum(1 for s in story["shots"] if (s.get("key") or {}).get("priority") == "must")
     if bd and must > 0.35 * len(story["shots"]):
         add("warn", None, _("必保镜头 {n} 个，太多就等于没有重点").format(n=must))

@@ -2,6 +2,7 @@
 
 One video, or one episode of a series:
 
+    script.md      the default dialogue script, also at the series root for all episodes
     index.html     for people: the one page to open                                              page.site
     VIDEO.md       for models and downstream tools: the entry of the breakdown package           videomd.py
     story.json     the source: the only file edited by hand, and what `lock` approves            story.py
@@ -9,7 +10,7 @@ One video, or one episode of a series:
     video/         the package: timeline.md, scenes.md, content.md, cast.md, x-report.md, shots/NN.md, transcript.vtt
     pages/         what index.html shows: report.html, script.html, storyboard.html, breakdown.html; script.md, *.pdf
     frames/        first / mid / last frame of each shot (story.json names them relative to the work dir)
-    characters/    face and look of each character, voice samples, thumbnails of the shot script
+    characters/    face and look of each character, thumbnails of the shot script
     data/          for programs: source.json, report.json, subtitles.json / .srt, *.prev.json (kept before a redo)
     analysis/      working files: model answers (vlm_cache/), questions for the agent (agent/), contact sheets, strips,
                    slow local measurements kept between runs (local/, memo.py)
@@ -19,8 +20,7 @@ A series: index.html, SERIES.md (for models: the conclusions across episodes and
 series.json (the source across episodes), pages/ (series.html / .md, script, storyboard), characters/, analysis/, and
 one directory like the above per episode: ep01/ ep02/ … ep100/
 
-Three things sit at the top because three readers start there: a person (index.html), a model (VIDEO.md), an editor
-(story.json). Everything else is in a folder named after who uses it.
+The detailed analysis starts at index.html for readers, VIDEO.md for models and story.json for edits.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 SITE = "index.html"
 ENTRY = "VIDEO.md"
@@ -51,6 +52,10 @@ def source(work: Path) -> Path:
 
 def site(root: Path) -> Path:
     return root / SITE
+
+
+def script_entry(root: Path) -> Path:
+    return root / "script.md"
 
 
 def entry(work: Path) -> Path:
@@ -130,6 +135,21 @@ def series_of(work: Path) -> Path | None:
 def put(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
+    return path
+
+
+def put_atomic(path: Path, text: str) -> Path:
+    """Publish a completed text file without exposing a partial write."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        part = Path(tmp.name)
+        try:
+            tmp.write(text.encode("utf-8"))
+            tmp.close()
+            part.replace(path)
+        finally:
+            tmp.close()
+            part.unlink(missing_ok=True)
     return path
 
 

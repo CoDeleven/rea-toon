@@ -1,6 +1,8 @@
 """English for the screenplay and the shot script (rea_toon/script.py)."""
 
 T = {
+    "暂无已确认的说话人": "No speakers confirmed yet",
+    "说话人待确认（{time:.2f}s）": "Speaker unconfirmed ({time:.2f}s)",
     # scene headings: the stored 日/夜/晨/昏 and 内/外
     "日": "DAY", "夜": "NIGHT", "晨": "MORNING", "昏": "DUSK",
     "内": "INT.", "外": "EXT.",
@@ -21,9 +23,6 @@ T = {
     "出场 {n} 集": "in {n} ep.",
     "{n} 镜": "{n} shots",
     "第 {ep} 集「{text}」": "Ep. {ep} “{text}”",
-    "配音样本（原片人声轨）：{tip}": "Voice sample (from the source's vocal track): {tip}",
-    "配音样本 {s:g}s：{said}": "Voice sample {s:g}s: {said}",
-    "（配音样本 {src}）": " (voice sample {src})",
     "- **{name}**：{role}": "- **{name}**: {role}",
     # the screenplay
     "人物": "Cast",

@@ -145,8 +145,8 @@ T = {
     "**审核状态**：{x}": "**Review state**: {x}",
     "**还没拆**：只切了镜头、读了字幕，没有角色和逐镜拆解（`rea-toon analyze` 接着做）。":
         "**Not broken down yet**: shots cut and subtitles read only, no cast or per-shot breakdown (`rea-toon analyze` goes on).",
-    "**还没做深度拆解**：没有分场造型、戏剧节拍和逐镜看点（`rea-toon redo breakdown`）。":
-        "**No deep breakdown yet**: no looks per scene, dramatic beats or per-shot highlights (`rea-toon redo breakdown`).",
+    "**还没做深度拆解**：没有戏剧节拍和逐镜看点（`rea-toon redo breakdown`）。":
+        "**No deep breakdown yet**: no dramatic beats or per-shot highlights (`rea-toon redo breakdown`).",
     "## 要处理的问题": "## Issues to handle",
     "- 必须修：{where}{msg}": "- Must fix: {where}{msg}",
     "- 要确认：{where}{msg}": "- To confirm: {where}{msg}",
@@ -154,13 +154,12 @@ T = {
     "- 没有": "- None",
     "- 另有 {n} 处，见 `{dir}/timeline.md` 里带 `flag` 的行和对应的镜头文件":
         "- {n} more: see the lines with `flag` in `{dir}/timeline.md` and their shot files",
-    "- 要细拆时：{msg}": "- For a finer breakdown: {msg}",
     "## 地图": "## Map",
     "先读本页；要细节时只打开需要的文件。每行是 `路径 | 约 token | 里面有什么 · 什么时候读`，路径相对本目录。":
         "Read this page first; for details open only the files you need. Each line is `path | ~tokens | what is in it · when to read it`; paths are relative to this directory.",
     "## 读法": "## How to read",
-    "- 「看到的」可以对着 `frames/` 里的帧核实；戏剧作用、情绪、必须保住什么是拆解的判断，两者对不上时以画面为准。":
-        "- \"What is seen\" can be checked against the frames in `frames/`; the job in the drama, the emotion and what must be kept are the breakdown's reading: where the two disagree, the picture wins.",
+    "- 「看到的」可以对着 `frames/` 里的帧核实；戏剧作用和情绪是拆解的判断，两者对不上时以画面为准。":
+        "- \"What is seen\" can be checked against the frames in `frames/`; the job in the drama and the emotion are the breakdown's reading: where the two disagree, the picture wins.",
     "- 这些 `.md` 是从 `story.json` 生成的，改了会被覆盖：要纠正拆解就改 `story.json`，再 `rea-toon redo pages <目录>` 重出。":
         "- These `.md` files are generated from `story.json` and overwritten on the next run: to correct the breakdown, edit `story.json`, then `rea-toon redo pages <dir>`.",
 
@@ -169,18 +168,18 @@ T = {
     "时间线：一行一个镜头 · 某段讲什么、谁说了什么、哪镜是看点、哪镜要确认":
         "Timeline: one line per shot · what a stretch is about, who says what, which shots are highlights, which need confirming",
     "内容与结构 · 剧情、前情、戏剧节拍、信息差": "Content and structure · plot, previously, dramatic beats, information gaps",
-    "角色、造型与画风 · 谁是谁、每场穿什么、画风规则；做角色参考图时读":
-        "Characters, looks and art style · who is who, what each wears per scene, the style rules; read for character reference images",
+    "角色与画风 · 谁是谁、有哪些视觉特征":
+        "Characters and visual style · who is who and what stands out visually",
     "爆款拆解 · 为什么火：卖点、情绪账、套路、人设、可复用公式、改编方向":
         "Viral breakdown · why it works: selling points, emotion ledger, tropes, characters, the reusable formula, adaptation ideas",
-    "逐镜细节，token 是每个文件的平均值 · 核实某一镜：画面、台词、造型、戏剧作用、这一镜不能丢什么":
-        "Per-shot details, tokens are the average per file · check one shot: picture, lines, looks, job in the drama, what it must not lose",
+    "逐镜细节，token 是每个文件的平均值 · 核实某一镜：画面、台词、造型、戏剧作用":
+        "Per-shot details, tokens are the average per file · check one shot: picture, lines, looks, job in the drama",
     "台词轨（WebVTT，带说话人和时间）· 查谁在什么时候说了什么": "Line track (WebVTT, with speakers and times) · who says what when",
     "剧本源码，全部字段 · 程序读；要改拆解时改它": "Script source, every field · for programs; edit it to change the breakdown",
     "爆款拆解的数据：节奏曲线、情绪账、戏份 · 程序读": "Data of the viral breakdown: pacing curve, emotion ledger, screen time · for programs",
     "字幕轨：每句的时间、位置、OCR 原文 · 程序读": "Subtitle track: time, position and OCR text of each line · for programs",
     "每镜的首 / 中 / 尾帧 · 看图核实": "First / middle / last frame of each shot · check against the picture",
-    "每个角色的头像、造型图、配音样本 · 做角色参考": "Each character's portrait, look images and voice sample · for character reference",
+    "角色参考图和分镜缩略图": "Character reference images and shot thumbnails",
     "声音（rea-video 拆的）：人声、配乐、音效和节拍 · 听配音配乐": "Sound (from rea-video): voice, music, sound effects and beats · for voice and music",
     "rea-video 量出来的：切点、人声 / 配乐分轨 · 听声音": "Measured by rea-video: cut points, voice / music stems · for the sound",
     "给人看的页面（从 index.html 进）· 模型不用读": "Pages for people (start at index.html) · models need not read them",
@@ -255,25 +254,17 @@ T = {
     "台词「{line}」没有说话人": "The line \"{line}\" has no speaker",
     "台词「{line}」的说话人 {who} 不在角色表里": "The speaker {who} of the line \"{line}\" is not in the cast",
     "台词「{line}」标成 {who} 在画面里说，但这一镜没标出 {who}": "The line \"{line}\" is marked as said on screen by {who}, but this shot does not list {who}",
-    "有主要角色但没有表演拆解（逐秒表情/口型）": "Has main characters but no acting breakdown (per-second expressions / mouth)",
     "{secs:.1f}s 超过 15 秒：用 analyze --cuts 切开": "{secs:.1f}s is over 15 s: split it with analyze --cuts",
-    "身体接触拆解失败：这一镜的接触时间没有，重跑 rea-toon redo breakdown":
-        "Physical contact breakdown failed: this shot has no contact times; rerun rea-toon redo breakdown",
+
     "画面里的字「{text}」没分出是场景文字还是花字（在 story.json 的 screen_text 里填 kind）":
         "On-screen text \"{text}\" was not sorted into scene text or styled text (fill in kind under screen_text in story.json)",
-    "没有看点拆解（role/priority/keep）": "No highlight breakdown (role/priority/keep)",
+    "没有看点拆解（role/priority）": "No highlight breakdown (role/priority)",
     "必保镜头没有写剧情功能（这一镜做成了什么、观众什么感觉）": "Must-keep shot has no story function (what the shot achieves, what the audience feels)",
-    "{who} 在第 {scene} 场没有造型描述": "{who} has no look described in scene {scene}",
-    "第 {scene} 场造型拆解失败：{error}": "Look breakdown of scene {scene} failed: {error}",
-    "{who} 在同一剧情日 {day} 里，第 {before} 场结尾穿「{was}」，第 {scene} 场开头穿「{now}」：确认是剧情里换了衣服，不是拆解看错":
-        "{who}, within story day {day}, ends scene {before} wearing \"{was}\" and starts scene {scene} wearing \"{now}\": confirm the story changes clothes and the breakdown did not misread",
     "{a} 和 {b} 在镜{i}是{a}左{b}右，到镜{j}左右换了（同一场）：可能越轴，可能是原片就这样拍，也可能是拆解看错了位置":
         "{a} and {b}: in shot {i} {a} is left and {b} right, by shot {j} they have swapped sides (same scene): maybe a jump over the axis, maybe the source is shot that way, or the breakdown misread the positions",
     "{a} 和 {b} 可能是同一个人（乔装/换装），确认后在 story.json 合并：{clue}":
         "{a} and {b} may be the same person (disguise / costume change); once confirmed, merge them in story.json: {clue}",
     "画面里的 {who}（镜{shots}）不在角色表里：是有戏的人就加进角色表，是尸体/物件/背景就不用管":
         "{who} in the picture (shots {shots}) is not in the cast: add them if they play a part; ignore if a body / object / background",
-    "快拆没做逐秒表演和身体接触拆解：只看拆解不用管；要补就跑 rea-toon deepen":
-        "A fast breakdown has no per-second acting or physical contact passes: fine for reading the breakdown; to add them run rea-toon deepen",
     "必保镜头 {n} 个，太多就等于没有重点": "{n} must-keep shots: too many means no focus",
 }

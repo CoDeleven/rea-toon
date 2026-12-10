@@ -11,7 +11,7 @@ from . import layout
 from .breakdown.motion import MOTION_CN
 from .breakdown.screen_text import TEXT_CN
 from .breakdown.staging import ANGLE_CN, FACING_CN
-from .checks import RISK_CN
+from .checks import RISK_CN, lint
 from .lang import part as _part
 from .page import cast_names, fold, page, player, stamp, up
 from .story import PRIORITY_CN, ROLE_CN, day_tag, gap_line as _gap_line, lines_of, lock_state, look_view, portraits, said_label
@@ -100,7 +100,7 @@ def write_review(story: dict, work: Path) -> None:
     called = {**{c["id"]: _label(c) for c in story["characters"]}, **cast_names(work)}
     who = lambda x: called.get(x, x)
     named = lambda t: re.sub("|".join(sorted(map(re.escape, called), key=len, reverse=True)) or "$^", lambda m: called[m.group()], str(t or ""))
-    lint_rows = story.get("lint") or []
+    lint_rows = lint(story)
     flagged = {x["shot"] for x in lint_rows if x.get("shot")}
     if lint_rows:
         H.append("<details><summary>" + _("审核用：{n} 处要人确认（只看拆解可以跳过；审完改好后运行 {cmd}）").format(
@@ -130,11 +130,11 @@ def write_review(story: dict, work: Path) -> None:
             f"<li><b>{e(_(_STYLE_CN.get(k, k)))}</b>{_('：')}{e(_('、').join(v) if isinstance(v, list) else v)}</li>" for k, v in sb.items()) + "</ul>"))
     beats = bd.get("beats") or []
     if beats:
-        F.append(fold(_("戏剧节拍"), _("{n} 拍 · 每一拍必须保住什么").format(n=len(beats)), "<ul>" + "".join(
+        F.append(fold(_("戏剧节拍"), _("{n} 个节拍").format(n=len(beats)), "<ul>" + "".join(
             f"<li><b>{e(_(ROLE_CN.get(b['type'], b['type'])))}</b>" + (f" <span class=chip>{e(_(b['feel']))}</span>" if b.get("feel") else "")
             + _(" 镜 {shots}：{what}").format(shots=e(_span(b.get('shots'))), what=e(b.get('what')))
-            + "<br><span class=muted>" + _("必须保住：{keep}").format(keep=e(b.get('must_keep')))
-            + (_("；兑现：{pays}").format(pays=e(b['pays'])) if b.get("pays") else "") + "</span></li>" for b in beats) + "</ul>"))
+            + ("<br><span class=muted>" + _("兑现：{pays}").format(pays=e(b["pays"])) + "</span>"
+               if b.get("pays") else "") + "</li>" for b in beats) + "</ul>"))
     if bd.get("info_gaps"):
         F.append(fold(_("信息差"), _("{n} 条").format(n=len(bd['info_gaps'])), "<ul>" + "".join(f"<li>{e(named(_gap_line(g)))}</li>" for g in bd["info_gaps"]) + "</ul>"))
     if F:

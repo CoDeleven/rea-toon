@@ -2,8 +2,9 @@
 
 这个仓库是"逆向拆解一切短剧"，用于学习短剧：主包 `rea_toon` 把短剧拆成剧本源码、爆款拆解报告、剧本和分镜。
 
+- 用户只要角色和台词时，默认 `analyze` / `series` 输出一份 `script.md`，靠 `dialogue.py` 读字幕并按疑点抽帧复核。
 - 用户要拆解短剧（这条为什么火、套路、整部剧的结构）时，**先读 `skills/rea-toon/SKILL.md`**：
-  `analyze`（剧本源码 → 深度拆解 → 爆款拆解报告，默认快拆）→ 和用户一起审 →（可选）`deepen` 补拆、`lock` 定稿；整部剧用 `series`。
+  `analyze --analysis`（剧本源码 → 深度拆解 → 爆款拆解报告）→ 和用户一起审 →（可选）`lock` 定稿；整部剧用 `series --analysis`。
 
 ## 仓库分工
 
@@ -12,7 +13,7 @@
 - `rea_toon/`：CLI 和拆解逻辑（下面）。`tests/`：测试，只在本地（.gitignore），不进仓库。
 - `docs/brand/`：logo（和 rea-video 同一套造型，蓝色 `#2b6ef2`），站点顶栏里是同一个图形。
 
-## 产物结构（`rea_toon/layout.py`）
+## 详细分析产物（`rea_toon/layout.py`）
 
 **一个拆解目录里的路径只在 `layout.py` 里写，别的模块不拼路径。** 顶上三样东西对应三种读的人，其余按用途进子目录：
 
@@ -21,7 +22,7 @@
   index.html   给人看的唯一入口            VIDEO.md   给模型和下游读的拆片包入口
   story.json   剧本源码，唯一手改、lock 锁它    source.mp4 原片
   video/       拆片包正文（生成的）          pages/     index.html 里显示的页面、PDF、script.md
-  frames/      每镜首中尾帧（中=关键帧）     characters/ 角色图、配音样本
+  frames/      每镜首中尾帧（中=关键帧）     characters/ 角色参考图
   data/        report.json、字幕轨、source.json、*.prev.json
   analysis/    答案缓存、等 agent 答的题、联系表     decomp/  rea-video 的输出
 ```
@@ -38,11 +39,11 @@
 每个阶段读 story.json → 改 → 重算检查 → 存盘，并重出审核页和拆片包）。下面各阶段模块只改传进来的 story，不自己读写 story.json：
 
 - `ingest.py` 导入视频：只收已经在本地的视频文件，不从链接下载
-- `perceive.py` 感知：先看后切（`survey`：rea-video 的全片总览图 → 有转场、拿不准的地方加密细看，题由我们的模型答，只问切点）→ 切镜/分轨（rea-video 按 survey 的切点）+ 字幕 OCR + VLM 角色表和逐镜拆解（快拆 5 镜一批）
+- `perceive.py` 感知：先看后切（`survey`：rea-video 的全片总览图 → 有转场、拿不准的地方加密细看，题由我们的模型答，只问切点）→ 切镜/分轨（rea-video 按 survey 的切点）+ 字幕 OCR + VLM 角色表和逐镜拆解（5 镜一批）
 - `subtitles.py` 字幕轨（纯本地 OCR）：只认字幕行上的字（`find_row`），画面里的字不进台词；`redo subtitles` 只重读字幕轨
 - `refine.py` 全剧级核对：字幕校对、逐句标说话人（先按上下文，和逐镜看图不一致的句子再看图裁决）、合并乔装/换装的同一角色
-- `breakdown/` 深度拆解，一个文件一类：`scenes`（画风档案、分场造型）、`screen_text`（画面文字）、`staging`（机位视线特效）、
-  `acting`（逐秒表演、身体接触、表情，deepen 补的就是这里）、`motion`（定格、动法、闪白，纯本地）、
+- `breakdown/` 深度拆解，一个文件一类：`scenes`（画风、分场）、`screen_text`（画面文字）、`staging`（机位视线特效）、
+  `motion`（定格、动法、闪白，纯本地）、
   `beats`（戏剧节拍、逐镜看点和情绪、信息差；整部剧里带前情）
 - `checks.py` 风险标签和 lint（纯代码）
 - `memo.py`：慢的本地测量（画面文字 OCR、定格、画面动法）存在 `analysis/local/`，agent 模式每轮重跑时不再重算；只放只取决于原片和帧的纯函数结果
@@ -59,8 +60,8 @@
   改了它写的字段，跑测试（装了 `videomd` 包会用官方校验器检查）。同一份内容不再另出 story.md / breakdown.md / report.md。
 - `report.py`：爆款拆解报告（代码算节奏曲线/情绪账/戏份/对手戏，一次模型调用写卖点、情绪打法、套路、可复用公式）→ `data/report.json`、`pages/report.html`
 - `review.py`：逐镜审核页 `pages/breakdown.html`（审拆解、lock 前单独打开）
-- `script.py`：剧本（`pages/script.html/.pdf/.md`，标准短剧格式）和分镜脚本（`pages/storyboard.html/.pdf`，角色设定 + 逐镜表）+ 角色图和配音样本 `characters/`
-  （`<id>_voice.mp3`：从原片人声轨里切这个角色自己说的几句，纯 ffmpeg）；除了每集两次纯文本模型调用（台词补标点、剧本润色）外都是纯代码，单集目录或整部剧目录都行
+- `script.py`：剧本（`pages/script.html/.pdf/.md`，标准短剧格式）和分镜脚本（`pages/storyboard.html/.pdf`，角色设定 + 逐镜表）+ 角色参考图 `characters/`
+  每集一次纯文本模型调用补台词标点，单集目录或整部剧目录都行
 - `series.py`：整部剧（每集一个 `epNN/` 单集目录，可续跑；跨集合并角色、整部剧的类型只记在 series.json，不改各集 story.json）→ `pages/series.html`
 - `page.py`：页面共用样式、SVG 图表、折叠的依据区（`fold`）、点镜号播放原片的播放器（`player`）和站点 `index.html`
   （`page.site`：一条栏选哪一集、看三个方向之一：学习分析 / 剧本 / 分镜拆解；站点里不放审核入口，内容在下面原地换，页面之间不互相跳）。
@@ -68,7 +69,7 @@
 
 其他：
 
-- `cli.py` 命令：analyze / series / script / deepen / lock / redo <步骤>（`redo pages` 只重出页面和拆片包，不调模型）/ ingest
+- `cli.py` 命令：analyze / series / script / lock / redo <步骤>（`redo pages` 只重出页面和拆片包，不调模型）/ ingest
 - `media.py` 分析用的 ffmpeg/OpenCV 和联系表；所有拆解提示词在 `prompts.py`
 - `lang.py`：整理出来的东西用用户的语言写（`--lang`，单集记在 `data/source.json`，整部剧记在 `series.json`，各集跟整部剧走）。
   两半：答案给人读的模型调用加 `prose=True`，非中文时提示词末尾追加语言要求（中文不加，已有目录的答案缓存不受影响）；
