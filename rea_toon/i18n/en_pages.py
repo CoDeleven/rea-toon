@@ -75,7 +75,7 @@ T = {
     "表情：": "Expressions: ",
     "画风档案": "Style bible",
     "戏剧节拍": "Dramatic beats",
-    "{n} 个节拍": "{n} beats",
+    "{n} 拍 · 每一拍必须保住什么": "{n} beats · what each beat must keep",
     " 镜 {shots}：{what}": " shots {shots}: {what}",
     "必须保住：{keep}": "Must keep: {keep}",
     "；兑现：{pays}": "; pays off: {pays}",

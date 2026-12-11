@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import layout, subtitles
 from ..memo import Memo, frame_stamp
-from ..prompts import SCREEN_TEXT_BATCH_PROMPT
+from ..prompts import SCREEN_TEXT_BATCH_PROMPT, SCREEN_TEXT_PROMPT
 from ..vlm import Pool, VLM
 
 LOG = logging.getLogger(__name__)
@@ -120,7 +120,26 @@ def _screen_text(story: dict, work: Path, vlm: VLM, memo: Memo, workers: int, ba
             out.append(x)
         return out
 
-    # OCR every shot locally, then one model call per `batch` shots that have text
+    def one(s: dict) -> list[dict]:
+        found = _ocr_shot(work, s, memo)
+        if not found:
+            return []
+        rows = "\n".join(f"{k}|{x['text']}|{where(x['box'])}" for k, x in enumerate(found))
+        frame = work / s["frames"][found[0]["frames"][0]]
+        try:
+            r = vlm.ask_json(SCREEN_TEXT_PROMPT.format(index=s["index"], texts=rows), [frame], max_tokens=1024, timeout=120)
+        except Exception as exc:  # unknown kind: lint shows it
+            LOG.warning("第 %s 镜画面文字分类失败：%s", s["index"], exc)
+            return [{**x, "kind": "unknown"} for x in found]
+        return keep(s, found, {int(k["i"]): k.get("kind") for k in r.get("texts") or [] if str(k.get("i", "")).isdigit()})
+
+    if story.get("depth") != "fast":
+        with Pool(workers) as ex:
+            for s, texts in zip(story["shots"], ex.map(one, story["shots"])):
+                s["screen_text"] = texts
+        return sum(len(s["screen_text"]) for s in story["shots"])
+
+    # fast: OCR every shot locally, then one model call per `batch` shots that have text
     with Pool(workers) as ex:
         found = dict(zip((s["index"] for s in story["shots"]), ex.map(lambda s: _ocr_shot(work, s, memo), story["shots"])))
     memo.save()  # before the questions below stop the run

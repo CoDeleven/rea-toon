@@ -1,4 +1,4 @@
-"""Render the script and storyboard of an episode or a whole series from its breakdown.
+"""The full script of an episode or a whole series, as the two documents a short drama / 漫剧 is made from.
 
     pages/script.html / .pdf / .md   剧本: 人物, then per episode 梗概 and every scene in screenplay form —
                                场次（集-场　日/夜　内/外　地点，回忆）, 人物, △动作, 台词（说话人（OS / 内心OS）：（神情）……）,
@@ -15,6 +15,7 @@ by a headless Chrome. Works on one work dir (story.json) or a series root
 
 from __future__ import annotations
 
+import difflib
 import logging
 import os
 import re
@@ -27,11 +28,11 @@ from PIL import Image
 from . import lang, layout
 from .breakdown.staging import ANGLE_CN
 from .checks import _side
-from .media import faces, read_image
+from .media import faces, read_image, run
 from .page import esc, page, player, site, stamp
 from .lang import part as _part
 from .story import ROLE_CN, lines_of, load, name_in
-from .subtitles import NARRATOR, line_mode, similar_text
+from .subtitles import NARRATOR, line_mode, similar_text, unique_lines
 
 _ = _part("script")  # page words: rea_toon/i18n/en_script.py
 
@@ -65,6 +66,7 @@ def _cast(root: Path) -> tuple[list[dict], list[dict]]:
         first = own[0] if own else {}
         c.update(importance=c.get("importance") or first.get("importance", ""),
                  appearance=first.get("appearance", ""),
+                 expressions=[x["name"] for o in own for x in o.get("expressions") or []],
                  shots=sum(len(o.get("shots") or []) for o in own))
         c["label"] = c.get("name") or c.get("role") or c["id"]
     chars = [c for c in chars if c["shots"]]
@@ -158,6 +160,65 @@ def _pick_face(work: Path, s: dict, cid: str) -> tuple[str, tuple, float] | None
         if not best or score > best[2]:
             best = (name, f, score)
     return best
+
+
+VOICE_SECONDS = 14.0  # a sample of someone's voice: a few lines, about this long
+
+
+def voice_lines(eps: list[dict], c: dict, k: int = 3) -> list[dict]:
+    """The lines to hear one character by: said by them alone (nobody else's line over it), long enough to carry a
+    tone, said on camera before said off it; in the order they are said. Each: {ep, dir, start, end, text}."""
+    by_ep = {e["ep"]: e for e in eps}
+    found = []
+    for ep, cid in c["members"]:
+        e = by_ep.get(ep)
+        if not e:
+            continue
+        lines = unique_lines(e["story"])
+        for x in lines:
+            text = clean_line(str(x.get("text") or ""))
+            a, b = float(x.get("start") or 0), float(x.get("end") or 0)
+            if x.get("speaker") != cid or x.get("unsure") or len(text) < 4 or not 0.8 <= b - a <= 9.0:
+                continue
+            if any(y is not x and y.get("speaker") != cid and min(b, float(y.get("end") or 0)) - max(a, float(y.get("start") or 0)) > 0.15
+                   for y in lines):
+                continue
+            # the subtitle goes before the voice does: room after it (and a little before), up to the lines next to it
+            before = max((float(y.get("end") or 0) for y in lines if y is not x and float(y.get("end") or 0) <= a + 0.05), default=0.0)
+            after = min((float(y.get("start") or 0) for y in lines if y is not x and float(y.get("start") or 0) >= b - 0.05), default=b + 1.0)
+            found.append({"ep": ep, "dir": e["dir"], "start": a, "end": b, "text": text, "on": line_mode(x) == "on",
+                          "cut": (max(before, a - 0.15, 0.0), max(b, min(after - 0.03, b + 0.5)))})
+    found.sort(key=lambda x: (not x["on"], -len(x["text"])))
+    picked, total = [], 0.0
+    for x in found:
+        if len(picked) < k and total + x["end"] - x["start"] <= VOICE_SECONDS:
+            picked.append(x)
+            total += x["end"] - x["start"]
+    return sorted(picked, key=lambda x: (x["ep"], x["start"]))
+
+
+def voice(eps: list[dict], c: dict, out_dir: Path) -> dict:
+    """A sample of one character's voice, cut from the vocal stem of the source (the music is not in it):
+    characters/<id>_voice.mp3 with the lines it holds; {} when they say nothing usable or there is no audio."""
+    lines = voice_lines(eps, c)
+    track = lambda x: next((p for p in (layout.decomp(x["dir"], "stems", "vocals.wav"), layout.source(x["dir"])) if p.is_file()), None)
+    lines = [x for x in lines if track(x)]
+    if not lines:
+        return {}
+    out = out_dir / f"{c['id']}_voice.mp3"
+    newest = max(layout.story(x["dir"]).stat().st_mtime for x in lines if layout.story(x["dir"]).is_file())
+    if not out.is_file() or out.stat().st_mtime < newest:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        cmd, graph = ["ffmpeg", "-y", "-v", "error"], []
+        for i, x in enumerate(lines):
+            a, b = x["cut"]
+            cmd += ["-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-i", str(track(x))]
+            graph.append(f"[{i}:a]aresample=44100,aformat=channel_layouts=mono,afade=t=in:d=0.04,"
+                         f"afade=t=out:st={max(0.0, b - a - 0.06):.3f}:d=0.06,apad=pad_dur=0.3[a{i}]")
+        graph.append("".join(f"[a{i}]" for i in range(len(lines))) + f"concat=n={len(lines)}:v=0:a=1,loudnorm=I=-18:TP=-2[o]")
+        run(cmd + ["-filter_complex", ";".join(graph), "-map", "[o]", "-ac", "1", "-b:a", "80k", str(out)])
+    return {"src": out, "lines": [{"ep": x["ep"], "text": x["text"]} for x in lines],
+            "seconds": round(sum(x["end"] - x["start"] for x in lines), 1)}
 
 
 def pictures(eps: list[dict], c: dict, out_dir: Path, tries: int = 12) -> dict:
@@ -485,6 +546,115 @@ def _same_cards(blocks: list[dict]) -> None:
         b["rows"] = [r for r in b["rows"] if r["kind"] != "card" or len(re.findall(r"\w", r["text"])) > 1]
 
 
+def _strip(text: str, cut: list[str]) -> str:
+    """`text` without the pieces the model cut out (each found with or without punctuation inside)."""
+    for c in sorted(cut, key=len, reverse=True):
+        text = re.sub((_MARKS + "*").join(map(re.escape, c)), "", text, count=1)
+    return clean_line(text)
+
+
+def _only_cut(old: str, new: str, cjk: int = 6) -> bool:
+    """Is `new` `old` with some characters deleted (and at most `cjk` Chinese ones)? The model may only cut junk."""
+    o, n_ = _bare(old), _bare(new)
+    it = iter(o)
+    if not all(ch in it for ch in n_):
+        return False
+    gone = len(re.findall(r"[\u4e00-\u9fff]", o)) - len(re.findall(r"[\u4e00-\u9fff]", n_))
+    if not n_:  # the whole line dropped: only when it is mostly letters / digits
+        return len(re.findall(r"[A-Za-z0-9]", o)) >= 0.4 * max(1, len(o))
+    return gone <= cjk
+
+
+def polish(ep: dict, blocks: list[dict], extras: dict[str, str], name, vlm=None) -> int:
+    """Rewrite one episode's screenplay with one text call (cached): the action paragraphs as a writer would put
+    them (no camera talk, no repeats), each scene's 日/夜 内/外 and a short place name, a name for each extra.
+    Changes `blocks` in place; whatever the reply leaves out stays as it was. Returns the actions rewritten."""
+    if vlm is None:
+        from .vlm import for_work
+        vlm = for_work(ep["dir"])
+    from .prompts import SCRIPT_POLISH_PROMPT
+    acts, lines, body = {}, {}, []
+    for b in blocks:
+        body.append(f"【{b['no']}】地点：{b['raw_where']}｜时间：{b['raw_time'] or '未知'}" + ("｜回忆" if b["flashback"] else ""))
+        for r in b["rows"]:
+            if r["kind"] == "action":
+                aid = f"A{len(acts)}"
+                acts[aid] = r
+                body.append(f"{aid}: {r['text']}")
+            elif r["kind"] == "line":
+                lid = f"L{len(lines)}"
+                lines[lid] = r
+                extra = f"〔龙套 {r['cid']}〕" if r.get("cid") in extras else ""
+                body.append(f"    {lid} {r['who']}{extra}{'（' + r['tag'] + '）' if r['tag'] else ''}：{r['text']}")
+        body.append("")
+    ex = "\n".join(f"- {cid}：{d}" for cid, d in extras.items()) or "（没有）"
+    res = vlm.ask_json(SCRIPT_POLISH_PROMPT.format(extras=ex, summary=ep["story"].get("summary") or "（未知）",
+                                                   body="\n".join(body)), [], max_tokens=16000, prose=True)
+    if not isinstance(res, dict):
+        return 0
+    by_no = {b["no"]: b for b in blocks}
+    for h in res.get("scenes") or []:
+        b = by_no.get(str(h.get("no", "")))
+        if not b:
+            continue
+        if h.get("time") in ("日", "夜", "晨", "昏"):
+            b["time"] = h["time"]
+        if h.get("place") in ("内", "外"):
+            b["place"] = h["place"]
+        loc = re.sub(r"[（(][^）)]*[）)]", "", str(h.get("location") or "")).strip()
+        if 0 < len(loc) <= 16:
+            b["where"] = loc
+    n = 0
+    for a in res.get("actions") or []:
+        r = acts.get(str(a.get("id", "")))
+        if r is None or not isinstance(a.get("text"), str) or len(a["text"]) > 120:
+            continue
+        r["text"], r["drop"] = a["text"].strip(), not a["text"].strip()
+        n += 1
+    fixed, voices = {}, {}  # subtitle key -> cleaned text / the extra who said it
+    for x in res.get("lines") or []:
+        r = lines.get(str(x.get("id", "")))
+        if r is None:
+            continue
+        t = x.get("text")
+        if isinstance(t, str) and t.strip() != r["text"] and _only_cut(r["text"], t.strip()):
+            o, t = _bare(r["text"]), _bare(t)
+            cut = [o[i:j] for op, i, j, _, _ in difflib.SequenceMatcher(None, o, t, autojunk=False).get_opcodes()
+                   if op == "delete"]
+            r["text"] = _strip(r["text"], cut)
+            r["drop"] = not r["text"]
+            fixed.update({k: cut for k in r["keys"]})
+        w = x.get("who")
+        if r.get("cid") in extras and isinstance(w, str) and 1 < len(w.strip()) <= 8:
+            r["who"] = w.strip()
+            voices.update({k: r["who"] for k in r["keys"]})
+    for b in blocks:
+        b["rows"] = [r for r in b["rows"] if not r.get("drop")]
+    rename = {name(ep["ep"], cid): str(v).strip() for cid, v in (res.get("names") or {}).items()
+              if cid in extras and isinstance(v, str) and 1 < len(v.strip()) <= 8}
+    swap = lambda w: rename.get(w, w)
+    for b in blocks:
+        people = []
+        for w in b["people"]:  # an extra id standing for several people: the names its lines got here
+            people += [r["who"] for r in b["rows"] if r["kind"] == "line" and r.get("cid") in extras
+                       and name(ep["ep"], r["cid"]) == w] or [w]
+        b["people"] = list(dict.fromkeys(map(swap, people)))
+        for r in b["rows"]:
+            if r["kind"] == "line":
+                r["who"] = swap(r["who"])
+        for x in b["board"]:
+            x["who"] = list(map(swap, x["who"]))
+            for l in x["lines"]:
+                l["who"] = swap(next((voices[k] for k in l.get("keys", ()) if k in voices), l["who"]))
+                cut = [c for k in l.get("keys", ()) for c in fixed.get(k, ())]
+                if cut:
+                    l["text"] = _strip(l["text"], cut)
+            x["lines"] = [l for l in x["lines"] if _bare(l["text"])]
+    LOG.info("第 %d 集剧本润色：动作 %d/%d 段，场次 %d，龙套称呼 %s", ep["ep"], n, len(acts), len(res.get("scenes") or []),
+             "、".join(f"{a}→{b}" for a, b in rename.items()) or "无")
+    return n
+
+
 def merge_scenes(blocks: list[dict], ep: int) -> list[dict]:
     """Join scene pieces a screenplay writes as one: back-to-back scenes with the same heading, and a scene of a
     shot or two whose last line runs on into the next (the voice over the cut). Renumbers them 1, 2, …"""
@@ -554,7 +724,7 @@ def _tagged(who: str, tag: str) -> str:
 
 
 def build(root: Path, punct: bool = True) -> dict:
-    """punct: one text call per episode to add punctuation to the subtitles."""
+    """punct: the two text calls per episode (punctuation, polish); False gives the screenplay as the breakdown has it."""
     eps, chars = _cast(root)
     if not eps:
         raise RuntimeError(f"{root} 还没有拆好的集：先 rea-toon analyze / series")
@@ -567,6 +737,12 @@ def build(root: Path, punct: bool = True) -> dict:
             c["pics"] = {k: layout.from_page(root, v) for k, v in pictures(eps, c, out_dir).items()}
         except Exception as exc:  # a character without a picture is still in the script
             LOG.warning("角色 %s 的图没取到：%s", c["id"], exc)
+        try:
+            v = voice(eps, c, out_dir)
+            if v:
+                c["voice"] = {**v, "src": layout.from_page(root, v["src"])}
+        except Exception as exc:  # nor is one whose voice could not be cut
+            LOG.warning("角色 %s 的配音样本没切出来：%s", c["id"], exc)
     title = ""
     if layout.series(root).is_file():
         from . import series
@@ -576,16 +752,23 @@ def build(root: Path, punct: bool = True) -> dict:
     from .vlm import NeedAgent
     waiting = None  # agent backend: ask every episode's question before stopping, not one episode per run
     for e in eps:
-        marks = {}
+        marks, asked = {}, False
         if punct:
             try:
                 marks = punctuate(e, name)
             except NeedAgent as exc:
-                waiting = exc
+                waiting, asked = exc, True
             except Exception as exc:  # no model configured / it failed: the lines as the subtitles have them
                 LOG.warning("第 %d 集台词没加上标点：%s", e["ep"], exc)
         extras = _extras(e, chars)
         blocks = scenes(e, name, root, marks, extras)
+        if punct and not asked:  # the polish reads the punctuated lines: asked once those are in
+            try:
+                polish(e, blocks, extras, name)
+            except NeedAgent as exc:
+                waiting = exc
+            except Exception as exc:  # the screenplay as the shot breakdown has it
+                LOG.warning("第 %d 集剧本没润色：%s", e["ep"], exc)
         blocks = merge_scenes(blocks, e["ep"])
         out["episodes"].append({"ep": e["ep"], "summary": e["story"].get("summary", ""),
                                 "duration": e["story"].get("duration", 0), "scenes": blocks})
@@ -611,7 +794,8 @@ def _line_text(r: dict) -> tuple[str, str]:
 
 def to_md(sc: dict) -> str:
     L = [f"# {sc['title']}", "", "## " + _("人物"), ""]
-    L += [_("- **{name}**：{role}").format(name=c['label'], role=c.get('role', '')) for c in sc["characters"]]
+    L += [_("- **{name}**：{role}").format(name=c['label'], role=c.get('role', ''))
+          + (_("（配音样本 {src}）").format(src=c['voice']['src']) if c.get("voice") else "") for c in sc["characters"]]
     L.append("")
     for e in sc["episodes"]:
         L += ["## " + _("第 {ep} 集").format(ep=e['ep']), "", _("梗概：{text}").format(text=e['summary']), ""]
@@ -629,9 +813,11 @@ def to_md(sc: dict) -> str:
     return "\n".join(L) + "\n"
 
 
-PRINT = """@page{size:A4;margin:16mm 14mm}
+PRINT = """.vo{display:block;margin-top:6px}.vo audio{display:block;width:100%;max-width:260px;height:30px}
+.vo .said{display:block;margin-top:4px;font-size:12px;color:var(--muted)}.vo .said span{display:block}
+@page{size:A4;margin:16mm 14mm}
 @media print{:root{--bg:#fff;--card:#fff;--fg:#111;--muted:#555;--line:#ddd;--chip:#f2f2f2;--must:#c2410c;--series:#1d4ed8}
-main{max-width:none;padding:0}.toc,#tip{display:none}.ep{break-before:page;margin-top:0}}"""
+main{max-width:none;padding:0}.toc,#tip,.vo{display:none}.ep{break-before:page;margin-top:0}}"""
 
 SCRIPT_CSS = """
 @media screen{main>*{max-width:820px}}.toc{display:flex;flex-wrap:wrap;gap:6px 14px}.toc a{color:var(--series);text-decoration:none}
@@ -651,6 +837,19 @@ body{font-size:15px}
 """
 
 
+def _voice_html(c: dict, full: bool = False) -> str:
+    """The character's voice sample as something to play; full: with the lines it is cut from."""
+    v = c.get("voice")
+    if not v:
+        return ""
+    said = "".join("<span>" + _("第 {ep} 集「{text}」").format(ep=x['ep'], text=esc(x['text'])) + "</span>" for x in v["lines"])
+    tip = esc(" / ".join(x["text"] for x in v["lines"]))
+    return ("<span class=vo title='" + _("配音样本（原片人声轨）：{tip}").format(tip=tip)
+            + f"'><audio controls preload=none src='{esc(v['src'])}'></audio>"
+            + ("<span class=said>" + _("配音样本 {s:g}s：{said}").format(s=v['seconds'], said=said) + "</span>" if full else "")
+            + "</span>")
+
+
 def script_html(sc: dict) -> str:
     B = [f"<style>{SCRIPT_CSS}{PRINT}</style>", f"<div class=title><h1>{esc(sc['title'])}</h1>"
          "<p class=muted>" + _("剧本 · 共 {n} 集").format(n=len(sc['episodes'])) + "</p></div>",
@@ -659,7 +858,7 @@ def script_html(sc: dict) -> str:
     for c in sc["characters"]:
         face = (c.get("pics") or {}).get("face")
         B.append(f"<p>{f'<img src={esc(face)!r} alt=>' if face else ''}<span><b>{esc(c['label'])}</b>"
-                 f"<span class=muted>{esc(c.get('role'))}</span></span></p>")
+                 f"<span class=muted>{esc(c.get('role'))}</span>{_voice_html(c)}</span></p>")
     B.append("</div>")
     for e in sc["episodes"]:
         B += [f"<section class=ep id=ep{e['ep']}><h2>" + _("第 {ep} 集").format(ep=e['ep']) + "</h2>",
@@ -716,7 +915,7 @@ def board_html(sc: dict) -> str:
         imgs = "".join(f"<img class={k} src='{esc(v)}' alt='{esc(c['label'])}'>" for k, v in pics.items())
         B.append(f"<div class=card>{'<div class=pp>' + imgs + '</div>' if imgs else ''}"
                  f"<p class=nm>{esc(c['label'])}</p><p class=muted>{esc(c.get('role'))}</p>"
-                 f"<p style='margin-top:6px'>{esc(c['appearance'])}</p>"
+                 f"<p style='margin-top:6px'>{esc(c['appearance'])}</p>{_voice_html(c, True)}"
                  f"<p style='margin-top:6px'><span class=chip>{esc(_role_line(c))}</span></p></div>")
     B.append("</div>")
     head = ("<colgroup><col class=c-no><col class=c-pic><col class=c-size><col><col class=c-line><col class=c-sfx>"

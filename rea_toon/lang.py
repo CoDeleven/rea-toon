@@ -104,7 +104,7 @@ def instruction(code: str) -> str:
             "from a fixed option list in this prompt (such as 爽/憋/悬, hook/setup, 特写/近景/中景, 日/夜, 内/外, "
             "lead/supporting, true/false), and quoted dialogue, subtitle or on-screen text, which stays in the drama's "
             "original language. A character's name stays as it is said in the drama; you may add a transliteration "
-            "in parentheses.")
+            "in parentheses. motion_prompt stays in Chinese.")
 
 
 # ---- the pages' own words ----

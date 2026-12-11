@@ -26,7 +26,7 @@ from pathlib import Path
 
 from . import __version__, lang, layout
 from .breakdown.screen_text import TEXT_CN
-from .checks import RISK_CN, lint
+from .checks import RISK_CN
 from .genre import format_of
 from .lang import part as _part
 from .page import cast_names
@@ -330,7 +330,7 @@ def _named(d: Path) -> str:
     return slug(d.name) or "v-" + hashlib.sha1(d.name.encode()).hexdigest()[:8]
 
 
-def _card(story: dict, work: Path, rep: dict | None, fmt: dict, has: dict, open_questions: int) -> dict:
+def _card(story: dict, work: Path, rep: dict | None, fmt: dict, has: dict) -> dict:
     src = story.get("source") or {}
     read = (rep or {}).get("read") or {}
     root, ep = layout.series_of(work), layout.episode_no(work)
@@ -356,7 +356,7 @@ def _card(story: dict, work: Path, rep: dict | None, fmt: dict, has: dict, open_
         readers.append("agent" if any(layout.analysis(work, "agent").glob("*.answer.json")) else "model")
     if story.get("lock"):
         readers.append("human")
-    card.update(readers=readers, open_questions=open_questions, generator={"name": "rea-toon", "version": __version__})
+    card.update(readers=readers, open_questions=len([x for x in story.get("lint") or [] if x.get("for") != "deepen"]), generator={"name": "rea-toon", "version": __version__})
     if has.get("transcript"):
         card["tracks"] = {"transcript": f"{DIR}/transcript.vtt"}
     if root:
@@ -378,7 +378,7 @@ def _series_title(root: Path) -> str:
         return root.name
 
 
-def _overview(story: dict, work: Path, rep: dict | None, fmt: dict, files: list[tuple[str, int, str]], issues: list[dict]) -> str:
+def _overview(story: dict, work: Path, rep: dict | None, fmt: dict, files: list[tuple[str, int, str]]) -> str:
     bd = story.get("breakdown") or {}
     read, m = (rep or {}).get("read") or {}, (rep or {}).get("metrics") or {}
     L = [f"# {_title(story, work)}", ""]
@@ -400,16 +400,18 @@ def _overview(story: dict, work: Path, rep: dict | None, fmt: dict, files: list[
     if not any(s.get("analysis") for s in story["shots"]):
         L.append(_("**还没拆**：只切了镜头、读了字幕，没有角色和逐镜拆解（`rea-toon analyze` 接着做）。"))
     elif not bd:
-        L.append(_("**还没做深度拆解**：没有戏剧节拍和逐镜看点（`rea-toon redo breakdown`）。"))
+        L.append(_("**还没做深度拆解**：没有分场造型、戏剧节拍和逐镜看点（`rea-toon redo breakdown`）。"))
+    lint = [x for x in story.get("lint") or [] if x.get("for") != "deepen"]
     L += ["", _("## 要处理的问题"), ""]
     L += [(_("- 必须修：{where}{msg}") if x["level"] == "error" else _("- 要确认：{where}{msg}"))
-          .format(where=_("镜 {shot}，").format(shot=x["shot"]) if x.get("shot") else "", msg=_one(x["msg"], 160)) for x in issues[:12]] or [_("- 没有")]
-    if len(issues) > 12:
-        L.append(_("- 另有 {n} 处，见 `{dir}/timeline.md` 里带 `flag` 的行和对应的镜头文件").format(n=len(issues) - 12, dir=DIR))
+          .format(where=_("镜 {shot}，").format(shot=x["shot"]) if x.get("shot") else "", msg=_one(x["msg"], 160)) for x in lint[:12]] or [_("- 没有")]
+    if len(lint) > 12:
+        L.append(_("- 另有 {n} 处，见 `{dir}/timeline.md` 里带 `flag` 的行和对应的镜头文件").format(n=len(lint) - 12, dir=DIR))
+    L += [_("- 要细拆时：{msg}").format(msg=_one(x["msg"], 160)) for x in story.get("lint") or [] if x.get("for") == "deepen"]
     L += ["", _("## 地图"), "", _("先读本页；要细节时只打开需要的文件。每行是 `路径 | 约 token | 里面有什么 · 什么时候读`，路径相对本目录。"), "", "```videomd-map"]
     L += [f"{p} | {n or '-'} | {_one(about)}" for p, n, about in files] + ["```"]
     L += ["", _("## 读法"), ""] + [f"- {x}" for x in legend()]
-    L += [_("- 「看到的」可以对着 `frames/` 里的帧核实；戏剧作用和情绪是拆解的判断，两者对不上时以画面为准。"),
+    L += [_("- 「看到的」可以对着 `frames/` 里的帧核实；戏剧作用、情绪、必须保住什么是拆解的判断，两者对不上时以画面为准。"),
           _("- 这些 `.md` 是从 `story.json` 生成的，改了会被覆盖：要纠正拆解就改 `story.json`，再 `rea-toon redo pages <目录>` 重出。")]
     return "\n".join(L)
 
@@ -420,7 +422,7 @@ _RAW = (
     ("data/report.json", "爆款拆解的数据：节奏曲线、情绪账、戏份 · 程序读"),
     ("data/subtitles.json", "字幕轨：每句的时间、位置、OCR 原文 · 程序读"),
     ("frames/", "每镜的首 / 中 / 尾帧 · 看图核实"),
-    ("characters/", "角色参考图和分镜缩略图"),
+    ("characters/", "每个角色的头像、造型图、配音样本 · 做角色参考"),
     ("decomp/video/sound.md", "声音（rea-video 拆的）：人声、配乐、音效和节拍 · 听配音配乐"),
     ("decomp/", "rea-video 量出来的：切点、人声 / 配乐分轨 · 听声音"),
     ("pages/", "给人看的页面（从 index.html 进）· 模型不用读"),
@@ -453,8 +455,8 @@ def write(work: Path, story: dict | None = None) -> Path:
                          + lines + ["```"])
         put("scenes.md", _sized({FORMAT: VERSION, "part": "scenes", "scenes": len(lines)}, body), _("场景：一行一场 · 先看这一集分几场、每场在哪"))
     scene_no = {i: n for n, sc in enumerate(scenes, 1) for i in range(sc["shots"][0], sc["shots"][1] + 1)}
-    issues = lint(story) if story.get("breakdown") else []
-    lint_shots = {x["shot"] for x in issues if x.get("shot")}
+    lint = story.get("lint") or []
+    lint_shots = {x["shot"] for x in lint if x.get("shot")}
     told: set = set()
     lines = [timeline_line(s, lint_shots, told) for s in story["shots"]]
     body = "\n".join([_("# 时间线"), ""] + legend() + ["", "```videomd-timeline"] + lines + ["```"])
@@ -462,18 +464,18 @@ def write(work: Path, story: dict | None = None) -> Path:
     if story.get("summary") or story.get("breakdown"):
         put("content.md", _sized({FORMAT: VERSION, "part": "content"}, _content(story)), _("内容与结构 · 剧情、前情、戏剧节拍、信息差"))
     if story.get("characters"):
-        put("cast.md", _sized({FORMAT: VERSION, "part": "cast"}, _cast(story, called)), _("角色与画风 · 谁是谁、有哪些视觉特征"))
+        put("cast.md", _sized({FORMAT: VERSION, "part": "cast"}, _cast(story, called)), _("角色、造型与画风 · 谁是谁、每场穿什么、画风规则；做角色参考图时读"))
     if rep and rep.get("metrics"):
         from .report import SCHEMA, to_md
         if rep.get("schema") == SCHEMA:
             put("x-report.md", _sized({FORMAT: VERSION, "part": "x-report"}, to_md(rep)), _("爆款拆解 · 为什么火：卖点、情绪账、套路、人设、可复用公式、改编方向"))
     shot_tokens = 0
     for s in story["shots"]:
-        text = _shot_file(story, s, work, scene_no, issues)
+        text = _shot_file(story, s, work, scene_no, lint)
         layout.put(d / "shots" / f"{s['index']:02d}.md", text)
         shot_tokens += tokens(text)
     if story["shots"]:
-        files.append((f"{DIR}/shots/*.md", shot_tokens // len(story["shots"]), _("逐镜细节，token 是每个文件的平均值 · 核实某一镜：画面、台词、造型、戏剧作用")))
+        files.append((f"{DIR}/shots/*.md", shot_tokens // len(story["shots"]), _("逐镜细节，token 是每个文件的平均值 · 核实某一镜：画面、台词、造型、戏剧作用、这一镜不能丢什么")))
     vtt = _vtt(story, called)
     if vtt:
         layout.put(d / "transcript.vtt", vtt)
@@ -483,7 +485,7 @@ def write(work: Path, story: dict | None = None) -> Path:
         if p.exists():
             files.append((rel, tokens(p.read_text(encoding="utf-8")) if rel.endswith((".json", ".md")) else 0, _(about)))
     has = {"scenes": len(scenes), "transcript": bool(vtt)}
-    return layout.put(layout.entry(work), _front(_card(story, work, rep, fmt, has, len(issues)), _overview(story, work, rep, fmt, files, issues)))
+    return layout.put(layout.entry(work), _front(_card(story, work, rep, fmt, has), _overview(story, work, rep, fmt, files)))
 
 
 def write_series(root: Path, ser: dict) -> Path:

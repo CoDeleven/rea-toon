@@ -5,7 +5,8 @@
 2. timed subtitle OCR, proofread once by the model
 3. full-res first / mid / last frame per shot (mid: the key frame nearest the middle, where a move settles or turns)
 4. VLM cast pass over contact sheets: who is who across shots
-5. VLM shot pass: characters, emotion and camera, five shots per call with staging included
+5. VLM shot pass: per shot characters, emotion, camera, motion prompt
+   (fast: 5 shots per call with staging included; full: one call per shot plus the per-second acting pass)
 
 The story-level checks (who says each line, one id per person) are refine.py; the deep breakdown is breakdown/.
 """
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from . import layout
 from . import subtitles as subs_mod
+from .breakdown.acting import add_performance
 from .breakdown.staging import staging_from
 from .media import aspect_of, contact_sheets, face_sheet, frame_at, probe, shot_strip
 from .prompts import CAST_PROMPT, SERIES_CONTEXT, SERIES_FACES, SHOT_BATCH_PROMPT, SHOT_PROMPT, SURVEY_PROMPT
@@ -103,7 +105,7 @@ _subs_in = subs_mod.in_span
 
 def shot_batches(story: dict, work: Path, vlm: VLM, cast_text: str, one, batch: int = 5, workers: int = 6,
                  ref: Path | None = None) -> None:
-    """`batch` shots per call, staging included. A shot the model skips gets its own call (`one`).
+    """Fast mode: `batch` shots per call, staging included. A shot the model skips gets its own call (`one`).
     ref: the faces of the cast known from earlier episodes (media.face_sheet), shown with every batch."""
     shots = story["shots"]
     groups = [shots[k:k + batch] for k in range(0, len(shots), batch)]
@@ -162,9 +164,11 @@ def split_shots(shots: list[dict], cuts: list[float]) -> list[dict]:
 
 
 def perceive(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[float] | None = None,
-             prior: dict | None = None) -> dict:
+             prior: dict | None = None, full: bool = False) -> dict:
     """The story of work/source.mp4, not yet saved. use_vlm=False: shots, frames and subtitles only.
-    prior: what earlier episodes of a series settled, {"ep", "recap", "cast"} (series.prior_of); None for one video."""
+    prior: what earlier episodes of a series settled, {"ep", "recap", "cast"} (series.prior_of); None for one video.
+    full=False (fast): several shots per model call, no per-second acting pass (`deepen` adds it);
+    full=True: one call per shot plus the acting pass from the start (about five times the cost)."""
     src = layout.source(work)
     info = probe(src)
     vlm = for_work(work) if use_vlm else None
@@ -187,7 +191,7 @@ def perceive(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[floa
         layout.put(subs_path, json.dumps(subs, ensure_ascii=False, indent=1))
         subs_mod.to_srt(subs, layout.data(work, "subtitles.srt"))
 
-    # frames are named by shot number: once the cuts change, the same frame filename may refer to a different shot
+    # frames are named by shot number: once the cuts change, every frame (and the acting / contact frames) is another shot's
     marker = layout.frames(work, "cuts.json")
     want = sorted(cuts or [])
     refresh = marker.is_file() and json.loads(marker.read_text(encoding="utf-8")) != want or (not marker.is_file() and bool(want))
@@ -253,7 +257,13 @@ def perceive(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[floa
                 LOG.warning("shot %s VLM 失败：%s", s["index"], exc)
                 return {"error": str(exc)}
 
-        shot_batches(story, work, vlm, cast_text, one, workers=workers, ref=ref)
+        if full:
+            with Pool(workers) as ex:
+                for s, res in zip(shots, ex.map(one, shots)):
+                    s["analysis"] = res
+        else:
+            shot_batches(story, work, vlm, cast_text, one, workers=workers, ref=ref)
+        story["depth"] = "full" if full else "fast"
         # back-fill appearances from the shot pass (the cast pass sometimes misses back views)
         by_id = {c["id"]: c for c in story["characters"]}
         for s in shots:
@@ -263,4 +273,6 @@ def perceive(work: Path, use_vlm: bool = True, workers: int = 6, cuts: list[floa
                     c["shots"].append(s["index"])
         for c in story["characters"]:
             c["shots"] = sorted(set(int(x) for x in c.get("shots", [])))
+        if full:
+            add_performance(story, work, vlm, workers)
     return story

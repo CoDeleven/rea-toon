@@ -1,6 +1,11 @@
-"""从本地短剧提取角色和台词，生成 script.md。支持单集和整部剧。
+"""rea-toon：逆向拆解短剧（真人 / AI / 漫剧 / 动态漫 / 解说，单集或整部剧）。
 
-加 --analysis 生成详细分析、分镜和拆片包。"""
+拆成可复查的剧本源码（story.json）。每个目录顶上三样东西：index.html 给人看（学习分析 / 剧本 / 分镜拆解），
+VIDEO.md 给模型和下游读（拆片包，正文在 video/），story.json 是唯一手改的文件；其余按用途放在 pages/ data/ frames/ …
+整部剧用 series 跨集合并角色、看主线、伏笔和集与集的钩子。
+
+流程：analyze（感知 → 核对 → 深度拆解 → 报告）→ 人审 pages/breakdown.html → 要细拆再 deepen → lock。
+analyze 重跑只补没做完的步骤，不会覆盖改过的 story.json；改过 story.json 后只重做某一步：redo <步骤>。"""
 
 from __future__ import annotations
 
@@ -18,7 +23,7 @@ REDO = {
     "subtitles": "重读字幕轨（只认字幕行上的字，衣服/招牌/车身上的字不再当台词），同步进 story.json，已标的说话人保留",
     "proofread": "校对 OCR 字幕的形近错字，同步进 story.json（analyze 会自动做）",
     "refine": "重标逐句说话人、合并被拆成两个的同一角色（换装/乔装）",
-    "breakdown": "重做深度拆解（改了角色、字幕、说话人之后；只改了看点就别重做，直接 lock）",
+    "breakdown": "重做深度拆解（改了角色、字幕、说话人之后；只改了看点/造型就别重做，直接 lock）",
     "report": "重出爆款拆解报告（不动 story.json，不会让锁失效）",
     "pages": "只重出页面和拆片包 VIDEO.md（不调模型，不动 story.json / report.json；单集目录或整部剧目录都行）",
 }
@@ -38,10 +43,8 @@ def _review_summary(story: dict, w: Path) -> None:
     bd = story.get("breakdown") or {}
     must = [s["index"] for s in story["shots"] if (s.get("key") or {}).get("priority") == "must"]
     print(f"{len(bd.get('scenes') or [])} 场，{len(bd.get('beats') or [])} 个戏剧节拍，必保镜头 {must}")
-    from .checks import lint
-    issues = lint(story)
-    errors = [x for x in issues if x["level"] == "error"]
-    warns = [x for x in issues if x["level"] != "error"]
+    errors = [x for x in story.get("lint") or [] if x["level"] == "error"]
+    warns = [x for x in story.get("lint") or [] if x["level"] != "error"]
     for x in errors + warns:
         print(f"  {'✗' if x['level'] == 'error' else '!'} {'镜' + str(x['shot']) + '：' if x['shot'] else ''}{x['msg']}")
     print(f"审核：{layout.page(w, 'breakdown.html')}（要处理的问题也列在 {layout.entry(w)}）；改了 story.json 后 "
@@ -58,22 +61,17 @@ def _report_summary(rep: dict, w: Path) -> None:
     print(f"  → {layout.page(w, 'report.html')}")
 
 
-def _script_summary(root: Path, punct: bool = True) -> None:
+def _script_summary(root: Path) -> None:
     from .script import write
-    sc = write(root, punct=punct)
+    sc = write(root)
     pics = sum(1 for c in sc["characters"] if c.get("pics"))
     print(f"剧本：{len(sc['episodes'])} 集 · {sum(len(e['scenes']) for e in sc['episodes'])} 场 · "
           f"{len(sc['characters'])} 个角色（{pics} 个有图）→ " + "、".join(p.name for p in sc["files"])
-          + f"（在 {root / layout.PAGES}；角色图在 characters/）")
+          + f"（在 {root / layout.PAGES}；角色图和配音样本在 characters/）")
 
 
 def cmd_script(a):
-    w = _work(a.work)
-    if a.analysis:
-        _script_summary(w, punct=not a.no_vlm)
-    else:
-        from .dialogue import write
-        print(f"  → {write(w, use_vlm=False)}")
+    _script_summary(_work(a.work))
 
 
 def cmd_ingest(a):
@@ -82,6 +80,7 @@ def cmd_ingest(a):
 
 
 def cmd_analyze(a):
+    from .pipeline import episode
     w = _work(a.work)
     if a.source:
         from .ingest import ingest
@@ -93,21 +92,22 @@ def cmd_analyze(a):
             raise ValueError("还没有导入视频：加 --source <本地视频>")
         lang.keep(w, a.lang)
     lang.activate(lang.of(w))
-    if not a.analysis:
-        from .dialogue import write
-        print(f"  → {write(w, use_vlm=not a.no_vlm, workers=a.workers)}")
-        return
-    from .pipeline import episode
     cuts = [float(x) for x in a.cuts.replace("，", ",").split(",") if x.strip()] if a.cuts else None
-    out = episode(w, use_vlm=not a.no_vlm, workers=a.workers, cuts=cuts)
+    out = episode(w, use_vlm=not a.no_vlm, workers=a.workers, cuts=cuts, full=a.full)
     _cast_summary(out["story"], w)
     if out["story"].get("breakdown"):
         _review_summary(out["story"], w)
     if out["report"]:
         _report_summary(out["report"], w)
     if out["story"].get("breakdown"):
-        _script_summary(w, punct=not a.no_vlm)
+        _script_summary(w)
         print(f"  → {layout.site(w)}（给人看只开这一个：学习分析 / 剧本 / 分镜拆解）")
+
+
+def cmd_deepen(a):
+    from .pipeline import deepen
+    w = _work(a.work)
+    _review_summary(deepen(w, workers=a.workers), w)
 
 
 def cmd_lock(a):
@@ -159,12 +159,8 @@ def cmd_series(a):
     lang.activate(lang.of(root))
     if not series.load(root)["episodes"]:
         raise SystemExit("还没有集：rea-toon series WORK --source 第1集.mp4 第2集.mp4 …（或一个放着各集视频的文件夹）")
-    if not a.analysis:
-        from .dialogue import write
-        print(f"  → {write(root, use_vlm=not a.no_vlm, workers=a.workers)}")
-        return
     if not a.only_series:
-        for f in series.analyze_all(root, workers=a.workers, use_vlm=not a.no_vlm):
+        for f in series.analyze_all(root, workers=a.workers, use_vlm=not a.no_vlm, full=a.full):
             print(f"  ✗ 第 {f['ep']} 集：{f['error']}")
     ser = series.build(root, use_vlm=not a.no_vlm)
     rows = [x for x in ser["rows"] if not x.get("missing")]
@@ -177,7 +173,7 @@ def cmd_series(a):
                   + ("（已锁定，没自动重拆）" if x.get("locked") else "（重跑 rea-toon series 会带着前情重拆）"))
     print(f"  → {layout.site(root)}（整部剧的入口：选哪一集、看拆解 / 剧本 / 分镜；每集的拆片包是 epNN/VIDEO.md）")
     if rows:
-        _script_summary(root, punct=not a.no_vlm)
+        _script_summary(root)
 
 
 def main(argv=None):
@@ -186,35 +182,37 @@ def main(argv=None):
     ap.add_argument("--backend", choices=("agent", "api"),
                     help="谁来看图作答：agent（默认，当前 agent 会话自己看）| api（配置的看图模型；配了 REA_TOON_VLM_* 时默认用它）")
     ap.add_argument("-v", "--verbose", action="store_true")
-    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{analyze,series,script,lock,redo,ingest}")
+    sub = ap.add_subparsers(dest="cmd", required=True, metavar="{analyze,series,script,deepen,lock,redo,ingest}")
 
-    p = sub.add_parser("analyze", help="提取单集角色和台词，输出 script.md")
+    p = sub.add_parser("analyze", help="拆一集：切镜、字幕、角色表、逐镜拆解 → 说话人和角色合并 → 深度拆解 → 爆款拆解 → index.html（给人看）+ VIDEO.md（给模型读）")
     p.add_argument("work"); p.add_argument("--source", help="先导入这个视频（本地视频文件）")
-    p.add_argument("--analysis", action="store_true", help="生成详细分析、分镜和拆片包")
     p.add_argument("--title", help="这条视频叫什么（页面和拆片包里用；不给就用文件名）")
     p.add_argument("--no-vlm", action="store_true"); p.add_argument("--workers", type=int, default=6)
-    p.add_argument("--cuts", help="详细分析的指定切点（秒），如 6.65,9.92，需要 --analysis")
+    p.add_argument("--cuts", help="强制在这些时间点（秒）切镜头，如 6.65,9.92：溶解/穿门/遮挡转场切不出来、或一镜超过 15s 时用")
+    p.add_argument("--full", action="store_true", help="逐镜单独调用 + 逐秒表演拆解（贵约 5 倍）；默认快拆，之后也可以 deepen 补")
     p.add_argument("--lang", help="整理出来的东西用什么语言写：用户说什么语言就传什么（zh 中文、en English、ja 日本語…；默认 zh）。"
                    "台词和字幕保持原片的语言；记在 data/source.json，之后重跑不用再给，换语言会按新语言重拆")
     p.add_argument("--long", action="store_true", help="片源超过 20 分钟也当一集拆（默认拒绝：那多半是合集，要先切成一集一个文件）")
     p.set_defaults(fn=cmd_analyze)
 
-    p = sub.add_parser("series", help="按集提取角色和台词，输出整部剧的 script.md，可续跑")
+    p = sub.add_parser("series", help="整部剧：逐集拆解（可续跑）→ 跨集合并角色 → 主线、伏笔回收、集间钩子、付费卡点 → index.html")
     p.add_argument("work", help="整部剧的目录，每集放在 ep01/ ep02/ …")
-    p.add_argument("--analysis", action="store_true", help="生成整剧详细分析、分镜和拆片包")
     p.add_argument("--source", nargs="+", help="追加这些集：本地视频文件，或一个放着各集视频的文件夹（按文件名里的数字排序）")
     p.add_argument("--title", help="剧名")
     p.add_argument("--first", type=int, help="只导入前 N 集（合集、文件夹里集数很多时先拆几集看看）")
     p.add_argument("--lang", help="整理出来的东西用什么语言写：用户说什么语言就传什么（zh 中文、en English、ja 日本語…；默认 zh）。"
                    "整部剧每一集都用它；记在 series.json，换语言会按新语言重拆")
-    p.add_argument("--only-series", action="store_true", help="只重做详细分析的跨集部分，需要 --analysis")
+    p.add_argument("--only-series", action="store_true", help="不补拆单集，只重做跨集部分")
+    p.add_argument("--full", action="store_true", help="每集都做完整拆解（逐镜单独调用 + 逐秒表演），默认快拆")
     p.add_argument("--no-vlm", action="store_true"); p.add_argument("--workers", type=int, default=6)
     p.set_defaults(fn=cmd_series)
 
-    p = sub.add_parser("script", help="从已有结果重出剧本")
-    p.add_argument("--analysis", action="store_true", help="导出详细分析的剧本和分镜")
-    p.add_argument("--no-vlm", action="store_true", help="详细剧本导出时沿用已有字幕")
+    p = sub.add_parser("script", help="完整剧本 + 角色图：人物表（头像、造型图）和逐集逐场的剧本（动作、台词、说话人）→ pages/script.html"
+                                      "（analyze / series 会自动做；单集目录或整部剧目录都行，不调模型）")
     p.add_argument("work"); p.set_defaults(fn=cmd_script)
+
+    p = sub.add_parser("deepen", help="补拆：给快拆的目录补逐秒表演和身体接触（只补这两项，不重拆别的）")
+    p.add_argument("work"); p.add_argument("--workers", type=int, default=6); p.set_defaults(fn=cmd_deepen)
 
     p = sub.add_parser("lock", help="审完拆解后锁定（审定版）；之后改了 story.json 要重新 lock")
     p.add_argument("work"); p.add_argument("--force", action="store_true", help="带着未修的 error 也锁定")
@@ -231,10 +229,6 @@ def main(argv=None):
     p.add_argument("source"); p.add_argument("work"); p.set_defaults(fn=cmd_ingest)
 
     a = ap.parse_args(argv)
-    if a.cmd == "analyze" and a.cuts is not None and not a.analysis:
-        ap.error("--cuts 需要 --analysis")
-    if a.cmd == "series" and a.only_series and not a.analysis:
-        ap.error("--only-series 需要 --analysis")
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     for noisy in ("urllib3", "httpx", "PIL"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

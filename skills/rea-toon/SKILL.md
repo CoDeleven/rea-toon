@@ -1,6 +1,6 @@
 ---
 name: rea-toon
-description: 从本地短剧提取角色和台词。也可详细拆解短剧：真人短剧、AI 短剧、漫剧、动态漫画、解说类，单集或整部剧。拆成可复查的剧本源码（角色、逐句说话人、分场、戏剧节拍、逐镜看点），再出给编剧和制片看的爆款拆解报告（节奏曲线、爽点分布、人设、套路、可复用公式），整部剧另出跨集拆解（人物弧光、伏笔回收、集间钩子、付费卡点）。用户说"拆一下这部短剧/这条为什么火/分析这部剧的套路/拆解这几集"时使用。
+description: 逆向拆解短剧：真人短剧、AI 短剧、漫剧、动态漫画、解说类，单集或整部剧。拆成可复查的剧本源码（角色、逐句说话人、分场造型、戏剧节拍、逐镜看点），再出给编剧和制片看的爆款拆解报告（节奏曲线、爽点分布、人设、套路、可复用公式），整部剧另出跨集拆解（人物弧光、伏笔回收、集间钩子、付费卡点）。用户说"拆一下这部短剧/这条为什么火/分析这部剧的套路/拆解这几集"时使用。
 ---
 
 # rea-toon：逆向拆解一切短剧
@@ -11,22 +11,9 @@ description: 从本地短剧提取角色和台词。也可详细拆解短剧：�
 
 原则：**结论附证据，先审后用**。模型认错的地方（谁是谁、谁说的话、哪一镜是看点）都要在审核页上让人一眼能核对。
 
-第一次用先按 [references/setup.md](references/setup.md) 安装（`pip install -e .`、ffmpeg，详细分析另需 rea-video）。本仓库不允许商用（PolyForm Noncommercial 1.0.0），用户要商用时提醒他先找作者授权。
+第一次用先按 [references/setup.md](references/setup.md) 安装（`pip install -e .`、rea-video、ffmpeg）。本仓库不允许商用（PolyForm Noncommercial 1.0.0），用户要商用时提醒他先找作者授权。
 
-## 只要剧本
-
-用户要角色和台词时，运行默认流程。
-
-```bash
-rea-toon analyze work/<名字> --source <本地视频>
-rea-toon series work/<剧名> --source <放着各集视频的文件夹>
-rea-toon script work/<名字或剧名>
-```
-
-前两条从画面字幕提取台词，按需抽帧确认谁在说话。输出只有工作目录顶层的 `script.md`，整剧按集排在同一份文件里。第三条从已完成的结果重出剧本。无可读字幕时会报告失败。
-命令停下来等答题时，按下面「谁来看图作答」继续。分析报告、分镜和拆片包需要显式加 `--analysis`。
-
-## 交付规矩（详细分析）
+## 交付规矩（不要偏离）
 
 用户要的是 rea-toon 的拆解，交付物的格式由代码定，你只负责把流程跑完：
 
@@ -47,7 +34,7 @@ rea-toon script work/<名字或剧名>
   原片的台词和字幕保持原来的语言。中文和英文的页面框架是内置的，其他语言的内容按那种语言写、页面框架用英文。
   语言记在目录里（单集 `data/source.json`，整部剧 `series.json`），重跑不用再给；换了语言会按新语言把每一步重做一遍。
 
-花费：模型问题要求看图或读文本并返回 JSON，图像为静帧或拼图。**短剧拆解比较耗 token**（每集要看几十张拼图），
+花费：只有"看图/读文本、返回 JSON"这一种问题，快拆一集约 30 道，给的都是静帧拼图。**短剧拆解比较耗 token**（每集要看几十张拼图），
 整部剧先 `--first 5` 拆 5 集给用户看，确认效果和花费都能接受，再去掉 `--first` 续跑。
 
 ## 谁来看图作答
@@ -58,7 +45,7 @@ rea-toon script work/<名字或剧名>
   1. 逐题读 `prompt`，用看图工具把 `images` 里的每一张图都看过（不要只凭提示词里的文字猜）；
   2. 按提示词要求的 JSON 写到 `<key>.answer.json`（只写 JSON）；
   3. 全部答完，**原样重跑同一条命令**：答案进缓存，流程接着走到下一阶段，再停、再答，直到跑完。
-  每集分多轮（总览定切点（全集几张总览图，有转场、拿不准的地方下一轮加密细看，答案只写选项和概率，是 same 的 gap 不写）→ 字幕校对 → 角色表 → 逐镜 5 镜一批 → 说话人 → 说话人复核 → 同一人核对 → 分场 → 画面文字 → 节拍 → 报告 → 台词标点），
+  一集十几轮（总览定切点（全集几张总览图，有转场、拿不准的地方下一轮加密细看，答案只写选项和概率，是 same 的 gap 不写）→ 字幕校对 → 角色表 → 逐镜 5 镜一批 → 说话人 → 说话人复核 → 同一人核对 → 分场 → 每场造型 → 画面文字 → 表情 → 节拍 → 报告 → 台词标点 → 剧本润色），
   一轮一般几十秒；第一次跑要先切镜、分轨、OCR，约 10 分钟，深度拆解第一次也要几分钟（结果会存下来，之后不再重算）。
   **命令放到后台跑或者把超时调到 15 分钟以上**，不要因为前台超时就以为卡死了，更不要对同一个目录再开一个进程。
   同一轮的题互相独立，题多时可以分给几个子 agent 并行答；逐镜那一轮每题 5 张图，认人以角色表为准。
@@ -84,23 +71,23 @@ rea-toon script work/<名字或剧名>
 ## 1. 拆一集
 
 ```bash
-rea-toon analyze work/<名字> --analysis --source <本地视频> --title "<这条视频叫什么>" [--lang en]
+rea-toon analyze work/<名字> --source <本地视频> --title "<这条视频叫什么>" [--lang en]
 ```
 `--title` 不给就用文件名；不是 mp4 的文件（mov / mkv / webm）导入时会转成 mp4。一个目录只放一条视频：同一条视频重跑不会再复制，换别的视频会被拒绝，另开一个目录。
 
 重跑同一条 `analyze` 是安全的：已经做完的步骤跳过，只补没做完的，不会覆盖手改过的 story.json 和锁。
-切点或输出语言变了会重新感知（原来的 story.json 存在 `data/story.prev.json`）。
+只有换了 `--cuts`、或给快拆过的目录加 `--full` 时才会从头重新感知（原来的 story.json 存在 `data/story.prev.json`）。
 
-逐镜分析每 5 个镜头一次调用。流程为切镜、字幕 OCR 和校对 → 角色表和逐镜拆解 → 逐句标说话人、合并乔装换装的同一人 →
-深度拆解（画风、分场、画面文字、机位视线、戏剧节拍、逐镜看点和情绪、信息差）→ 风险标签和一致性检查 → 爆款拆解报告 → 剧本和分镜脚本。
-叠化、穿门、遮挡划像这类转场由开头的总览先找出来再切；总览也漏了的用 `--cuts 6.65,9.92` 强制切。
+默认**快拆**（5 个镜头一次调用，约 30 道题）：切镜、字幕 OCR 和校对 → 角色表和逐镜拆解 → 逐句标说话人、合并乔装换装的同一人 →
+深度拆解（画风档案、分场造型、画面文字、机位视线、戏剧节拍、逐镜看点和情绪、信息差）→ 风险标签和一致性检查 → 爆款拆解报告 → 剧本和分镜脚本。
+只拆剧快拆就够；`--full` 是逐镜单独调用加逐秒表演（贵约 5 倍）。叠化、穿门、遮挡划像这类转场由开头的总览先找出来再切；总览也漏了的用 `--cuts 6.65,9.92` 强制切。
 
 跑完和用户一起过一遍（细节和每个字段的含义见 [references/breakdown.md](references/breakdown.md)）：
 
 - 先看 `VIDEO.md` 的「要处理的问题」：error 不修不能 lock；说话人待确认的句子对着原片听一下。
-- 角色合并对不对、分场对不对、关键镜（必保）是不是这集真正的笑点爽点、字幕有没有错字。
+- 角色合并对不对、每场造型对不对、关键镜（必保）是不是这集真正的笑点爽点、字幕有没有错字。
 - 认错了直接改 `story.json`。改了角色表、字幕、说话人（深度拆解的输入）要 `rea-toon redo breakdown`；
-  只改看点、分场、画面文字（深度拆解的结果）**不要**重跑，会被模型结果整个覆盖（旧版本在 `data/story.prev.json`）。
+  只改看点、造型、画面文字（深度拆解的结果）**不要**重跑，会被模型结果整个覆盖（旧版本在 `data/story.prev.json`）。
 - 只重做某一步：`rea-toon redo subtitles | proofread | refine | breakdown | report | pages work/<名字>`。
 
 ## 2. 爆款拆解报告
@@ -114,15 +101,16 @@ rea-toon analyze work/<名字> --analysis --source <本地视频> --title "<这�
 ## 3. 审定（可选）
 
 只看报告、剧本、分镜可以不 lock，报告页会标"基于未审版本"，`VIDEO.md` 卡片里 `x-review` 是 `unlocked`。
-审核完运行 `rea-toon lock work/<名字>` 定稿（有 error 会拒绝，确实要带着问题定稿用 `--force`）。之后再改 story.json 要重新 lock。
+想把审过的拆解定稿：快拆的目录先 `rea-toon deepen work/<名字>`（补逐秒表演和身体接触；快拆没有这两项，lint 会报 error），审完
+`rea-toon lock work/<名字>`（有 error 会拒绝，确实要带着问题定稿用 `--force`）。之后再改 story.json 要重新 lock。
 
 ## 4. 整部剧
 
 ```bash
-rea-toon series work/<剧名> --analysis --title "<剧名>" --source 第1集.mp4 第2集.mp4 … [--lang en]   # 或 --source <放着各集视频的文件夹>
-rea-toon series work/<剧名> --analysis                                        # 续跑：没拆完的集接着拆，再重做跨集部分
-rea-toon series work/<剧名> --analysis --source 第11集.mp4                               # 追加新集
-rea-toon series work/<剧名> --analysis --only-series                                     # 单集都拆好了，只重做跨集部分
+rea-toon series work/<剧名> --title "<剧名>" --source 第1集.mp4 第2集.mp4 … [--lang en]   # 或 --source <放着各集视频的文件夹>
+rea-toon series work/<剧名>                                                   # 续跑：没拆完的集接着拆，再重做跨集部分
+rea-toon series work/<剧名> --source 第11集.mp4                               # 追加新集
+rea-toon series work/<剧名> --only-series                                     # 单集都拆好了，只重做跨集部分
 ```
 
 每集是一个普通的单集目录 `ep01/ ep02/ …`。整部剧和一堆单集的区别在于集与集之间有关联，下面几条规则保证这一点：
@@ -138,16 +126,16 @@ rea-toon series work/<剧名> --analysis --only-series                          
 要跨集细节读 `pages/series.md`，某一集读 `epNN/VIDEO.md`。
 
 **几十上百集的长剧**能拆，注意三件事（细节见 references/series.md）：
-- 用接口模型（`--backend api`）。每集分多轮，后一集要等前一集答完，100 集由 agent 逐题作答不现实。
+- 用接口模型（`--backend api`）。一集约 30 道题、十来轮停顿，后一集要等前一集答完，100 集由 agent 逐题作答不现实。
 - 先 `--first 5` 拆前五集给用户看，确认角色认得对、花费能接受再放开；前面认错的人会带进后面每一集。
 - 中断了重跑同一条命令：拆完的集直接跳过。磁盘按每集约 140MB 估（大头是人声 / 配乐分轨）。
 合并错了怎么改、类型判错了怎么改见 [references/series.md](references/series.md)。
 
 ## 5. 剧本和分镜脚本
 
-`analyze --analysis` 和 `series --analysis` 跑完自动出（也可以单独 `rea-toon script <单集目录或整部剧目录> --analysis`）：标准短剧格式的剧本
-（`pages/script.html / .pdf / .md`）和分镜脚本（`pages/storyboard.html / .pdf`：角色设定 + 逐镜表），角色头像和原片参考帧在 `characters/`。
-每集一次纯文本模型调用给台词补标点，答案有缓存。格式细节见 [references/script.md](references/script.md)。
+`analyze` 和 `series` 跑完自动出（也可以单独 `rea-toon script <单集目录或整部剧目录>`）：标准短剧格式的剧本
+（`pages/script.html / .pdf / .md`）和分镜脚本（`pages/storyboard.html / .pdf`：角色设定 + 逐镜表），角色头像、造型图、配音样本在 `characters/`。
+每集两次纯文本模型调用（台词补标点、剧本润色，有缓存）。格式细节见 [references/script.md](references/script.md)。
 质量取决于拆解：说话人、角色合并、分场错了，剧本跟着错，先改 story.json。
 
 ## 片源
@@ -163,7 +151,7 @@ rea-toon series work/<剧名> --analysis --only-series                          
    ```bash
    ffmpeg -ss <起点> -to <终点> -i 合集.mp4 -c:v libx264 -crf 18 -c:a aac epNN.mp4   # 每集一条，重新编码才切得准
    ```
-   把切好的文件放进一个文件夹，`rea-toon series work/<剧名> --analysis --source <文件夹> --first 5`，先拆前五集给用户看。
+   把切好的文件放进一个文件夹，`rea-toon series work/<剧名> --source <文件夹> --first 5`，先拆前五集给用户看。
 3. 确实只是一集很长的片子（比如电影式的长篇），才在 `analyze` 加 `--long`。
 
 ## 已知局限

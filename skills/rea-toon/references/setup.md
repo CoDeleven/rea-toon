@@ -5,12 +5,7 @@
 ```bash
 git clone https://github.com/JuneYaooo/rea-toon && cd rea-toon
 pip install -e .                                          # Python ≥ 3.10，需要 ffmpeg
-```
-
-用户要 `--analysis` 时，再装用于切镜与音轨分离的 rea-video。
-
-```bash
-pip install git+https://github.com/JuneYaooo/rea-video
+pip install git+https://github.com/JuneYaooo/rea-video    # 切镜、人声 / 配乐分轨
 ```
 
 以插件方式装的 skill 也照上面另外 clone 一份来装命令行工具，不要在插件目录里 `pip install -e`：插件升级或卸载时那个目录会变，命令就跑不起来了。
